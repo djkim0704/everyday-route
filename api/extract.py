@@ -2,7 +2,8 @@
 
 extract(service) → 줄 목록. 줄 하나 = '그리고' 하나:
   {"text": 줄 글, "mode": "any" | "all", "preferential": bool, "conds": [{"type", "value" 또는 min·max 등}]}
-  - mode any: 줄 안 조건 중 하나만 맞으면 됨 (or_words 가 있거나 조건 종류가 하나뿐)
+  - mode any: 줄 안 조건 중 하나만 맞으면 됨 (기본, 목록 나열), all: and_words 가 있을 때
+  - open: 줄에 '누구나' 류 말이 있으면 True (그 줄은 누구나 대상)
   - conds 가 빈 줄은 룰로 못 바꾼 글 (판정에서 '기타')
 """
 import json
@@ -23,7 +24,25 @@ def rules() -> dict:
             p["_re"] = re.compile(p["re"])
     marks = sorted(r["split"]["line_marks"], key=len, reverse=True)
     r["_split"] = re.compile("|".join(re.escape(m) for m in marks))
+    for p in r["open"].get("patterns", []):
+        p["_re"] = re.compile(p["re"])
     return r
+
+
+def _included(line: str, word: str) -> bool:
+    """단어가 나오는 자리마다 바로 뒤에 '포함' 류 말이 있으면 True (제한이 아니라 포함)"""
+    inc = rules()["include"]
+    for m in re.finditer(re.escape(word), line):
+        after = line[m.end(): m.end() + inc["after_chars"]]
+        if not any(w in after for w in inc["words"]):
+            return False
+    return True
+
+
+def is_open(line: str) -> bool:
+    """줄이 누구나 대상인지 ('전 국민', '모든 구민', '… , 일반')"""
+    o = rules()["open"]
+    return any(w in line for w in o["words"]) or any(p["_re"].search(line) for p in o.get("patterns", []))
 
 
 def _won(text: str) -> int:
@@ -67,6 +86,8 @@ def extract_line(line: str) -> list[dict]:
     """줄 하나에서 룰에 걸리는 조건을 모두 뽑는다 (같은 조건은 한 번만)"""
     found: list[dict] = []
     for ctype, c in rules()["conditions"].items():
+        if any(w in line for w in c.get("ignore_line_words", [])):
+            continue
         for p in c.get("patterns", []):
             for m in p["_re"].finditer(line):
                 v = {k: _value(k, x) for k, x in m.groupdict().items() if x}
@@ -76,7 +97,7 @@ def extract_line(line: str) -> list[dict]:
                         v[k] += d
                 found.append({"type": ctype, **v})
         for value, w in c.get("words", {}).items():
-            if any(word in line for word in w["words"]):
+            if any(word in line and not _included(line, word) for word in w["words"]):
                 found.append({"type": ctype, "value": value})
     seen, out = set(), []
     for f in found:
@@ -98,7 +119,7 @@ def extract(service: dict) -> list[dict]:
             continue
         seen.add(line)
         conds = extract_line(line)
-        is_or = any(w in line for w in r["split"]["or_words"]) or len({c["type"] for c in conds}) <= 1
-        lines.append({"text": line, "mode": "any" if is_or else "all",
+        is_and = any(w in line for w in r["split"]["and_words"]) and len({c["type"] for c in conds}) > 1
+        lines.append({"text": line, "mode": "all" if is_and else "any", "open": is_open(line),
                       "preferential": any(w in line for w in r["preferential"]["words"]), "conds": conds})
     return lines
