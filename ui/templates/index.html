@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="top"><h1>받을 수 있는 지원금 찾기</h1></div>
+<div class="hello">내 상황을<br>골라 주세요</div>
+<div class="hello-sub">지금은 고르는 방식이에요. 말로 쓰는 입력은 다음 단계에서 붙여요.</div>
+
+{% if opts %}
+<form action="{% url 'results' %}" method="post">{% csrf_token %}
+  <div class="label">사는 곳 (서울)</div>
+  <select name="district" required>
+    {% for d in opts.districts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+  </select>
+
+  <div class="label">나이 · 성별</div>
+  <div class="row">
+    <input class="input" type="number" name="age" min="0" max="120" placeholder="만 나이" required>
+    <select name="sex">
+      <option value="">성별 선택 안 함</option>
+      <option value="M">남성</option>
+      <option value="F">여성</option>
+    </select>
+  </div>
+
+  <div class="label">가구 소득 (기준 중위소득 대비)</div>
+  <select name="income">
+    <option value="">잘 모르겠어요</option>
+    {% for k, v in opts.income.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+  </select>
+
+  <div class="label">해당하는 것 모두</div>
+  <div class="chips">
+    {% for k, v in opts.codes.items %}
+    <label class="chip"><input type="checkbox" name="codes" value="{{ k }}"><span>{{ v }}</span></label>
+    {% endfor %}
+  </div>
+
+  <div class="foot"><div class="inner"><button class="btn" type="submit">찾아보기</button></div></div>
+</form>
+
+<div class="loading" id="loading" hidden>
+  <div class="spinner"></div>
+  <div class="loading-title">AI가 지원금을 하나씩 확인하고 있어요</div>
+  <div class="loading-sub">조건이 맞을 수 있는 수백 개를 읽고 있어서 40초쯤 걸려요.<br>이 화면을 닫지 말고 기다려 주세요.</div>
+</div>
+<script>
+  // 한 번만 보내고 바로 대기 화면을 띄운다 (여러 번 눌려 요청이 겹치는 것 방지)
+  document.querySelector("form").addEventListener("submit", function (e) {
+    if (this.dataset.sent) { e.preventDefault(); return; }
+    this.dataset.sent = "1";
+    this.querySelector("button[type=submit]").disabled = true;
+    document.getElementById("loading").hidden = false;
+  });
+  // 뒤로 가기로 돌아왔을 때 다시 누를 수 있게
+  window.addEventListener("pageshow", function () {
+    var f = document.querySelector("form");
+    if (f) { delete f.dataset.sent; f.querySelector("button[type=submit]").disabled = false; }
+    document.getElementById("loading").hidden = true;
+  });
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}받을 수 있는 지원금 찾기{% endblock %}</title>
+<link rel="stylesheet" href="{% static 'app.css' %}">
+</head>
+<body>
+<div class="app">
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% block content %}{% endblock %}
+</div>
+</body>
+</html>

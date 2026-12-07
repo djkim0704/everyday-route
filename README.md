@@ -1,0 +1,75 @@
+# 지원금 찾기
+
+내 상황을 넣으면 정부·서울시·자치구(광진·송파·강동) 공공서비스 중 받을 수 있는 것을 골라 준다.
+
+## 구조 (ui → api)
+```
+api/                FastAPI (8001)
+  main.py           주소만 (받고 → selectors 부르고 → 돌려주기)
+  selectors.py      실제 일: 조건 거르기, AI 판단 묶기, 상세 꺼내기
+  ai.py             claude -p (Haiku) 호출
+  store.py          data/app.db 읽기
+  migrations/       표 모양 SQL (001_services · 002_places), build_db.py 가 번호 순서로 적용
+  scripts/          fetch_all.py(공공서비스 받기) · fetch_places.py(신청 장소 받기)
+                    build_db.py(DB 만들기) · try_search.py(예시 실행)
+ui/                 Django (8000), DB 없음
+  config/           settings.py · urls.py · wsgi.py
+  pages/            views.py(화면 연결) · urls.py · api.py(api 호출 함수)
+  templates/        base · index(입력) · results(결과: 목록|지도 탭) · detail(상세)
+  static/           app.css
+data/
+  raw/              공공서비스 API 원본 JSON
+    places/         신청 장소 원본 CSV · places.json · geocode.json(OSM 좌표 저장)
+  app.db            api 가 읽는 SQLite
+```
+로직은 selectors 한 곳에 두고 주소·화면은 얇게 둔다 (HackSoft Django Styleguide 참고).
+
+## 주소
+| 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
+|---|---|---|
+| `/` 입력 | `GET /options` | 고를 수 있는 구 · 해당 항목 · 소득 구간 |
+| `/results` 결과 (목록 \| 지도 탭, `?view=map`) | `POST /results` | 조건으로 거른 뒤 AI 판단 (40초쯤, ui 가 1시간 저장) |
+| `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 |
+| — | `POST /find` | AI 없이 조건으로만 거르기 (확인용) |
+
+에러는 `{"error": "메시지"}` + 4xx/5xx.
+
+## 처음 세팅
+1. `.env`
+   ```
+   DATA_GO_KR_KEY=공공데이터포털 인증키
+   KAKAO_REST_KEY=카카오 REST API 키 (지금은 안 씀, 결과 저장 불가라 실시간 검색용)
+   CLAUDE_CODE_OAUTH_TOKEN=claude setup-token 으로 받은 토큰
+   ```
+2. 데이터
+   ```
+   docker compose run --rm api python api/scripts/fetch_all.py
+   docker compose run --rm api python api/scripts/fetch_places.py
+   docker compose run --rm api python api/scripts/build_db.py
+   ```
+   build_db.py 는 매번 app.db 를 새로 만든다 (migrations 적용 → 원본으로 채우기 → 개수·좌표 확인 → 통과하면 교체).
+   표를 바꾸려면 `api/migrations/003_….sql` 을 추가하고 다시 실행.
+
+## 데이터 출처
+| 표 | 출처 |
+|---|---|
+| services · conditions | 행정안전부 공공서비스(혜택) 정보 API (gov24) |
+| places 주민센터 | 공공데이터포털 광진구·강동구·송파구 동주민센터 현황 (좌표 포함) |
+| places 고용센터 · 건보지사 · 연금지사 | 공공데이터포털 고용복지플러스센터 · 건보 지사 · 연금 지사 현황 (주소) |
+| places 구청 · 보건소, 지사 좌표 | © OpenStreetMap contributors (ODbL), Nominatim |
+
+`places.accuracy`: `building` 은 그 건물, `street` 는 같은 도로까지만 맞은 근처 좌표 (강동구청 · 광진 건보지사 · 송파 연금지사).
+
+## 실행
+```
+docker compose up --build
+```
+화면 http://127.0.0.1:8000 · API 문서 http://127.0.0.1:8001/docs
+
+### Docker 없이 (맥, 토큰 없이 claude 로그인 그대로)
+```
+uv run --no-project --with-requirements requirements.txt uvicorn api.main:app --port 8001 --reload
+cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt python manage.py runserver 8000
+```
+
+AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_CHUNK`(20), `JUDGE_PARALLEL`(12)
