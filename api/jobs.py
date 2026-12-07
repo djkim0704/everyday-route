@@ -26,14 +26,16 @@ def _clean() -> None:
         del _by_key[key]
 
 
-def start(profile: dict) -> tuple[str, Judging]:
-    """판단을 시작하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것(실패한 것은 새로)"""
+def start(profile: dict, base_job: str | None = None) -> tuple[str, Judging]:
+    """판단을 시작하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것(실패한 것은 새로).
+    base_job 이 끝난 작업이면 그 결과에서 불확실한 것만 다시 판단한다 (없거나 안 끝났으면 처음부터)"""
     _clean()
     key = hashlib.sha256(json.dumps(profile, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     jid = _by_key.get(key)
     if jid in _jobs and _jobs[jid].status != "failed":
         return jid, _jobs[jid]
-    job = Judging(profile)
+    base = _jobs.get(base_job) if base_job else None
+    job = Judging(profile, base=base if base and base.status == "done" else None)
     jid = uuid.uuid4().hex[:12]
     _jobs[jid], _by_key[key] = job, jid
     task = asyncio.create_task(job.run())

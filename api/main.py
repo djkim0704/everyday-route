@@ -56,6 +56,12 @@ class Profile(BaseModel):
     sex: Literal["M", "F"] | None = None
     income: str | None = None
     codes: list[str] = []
+    extra: dict[str, str] = {}   # 추가 질문의 답 {질문 key: 선택 key} (selectors.QUESTIONS)
+
+
+class ResultsIn(Profile):
+    """POST /results 본문: 상황 + (추가 질문에 답했으면) 이전 작업 id"""
+    base_job: str | None = None
 
 
 @app.get("/options")
@@ -71,9 +77,10 @@ def find(p: Profile):
 
 
 @app.post("/results")
-async def results(p: Profile):
-    """조건으로 거른 뒤 AI 판단을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업)"""
-    job_id, job = jobs.start(p.model_dump())
+async def results(p: ResultsIn):
+    """조건으로 거른 뒤 AI 판단을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업).
+    base_job(끝난 작업)을 주면 그 작업에서 '아마 해당'·'확인 필요'만 다시 판단한다 (추가 질문에 답한 뒤)"""
+    job_id, job = jobs.start(p.model_dump(exclude={"base_job"}), base_job=p.base_job)
     return {"job_id": job_id, **job.view()}
 
 

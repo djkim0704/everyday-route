@@ -10,6 +10,9 @@ MODEL = os.environ.get("LLM_MODEL", "haiku")
 EFFORT = os.environ.get("LLM_EFFORT", "low")
 TIMEOUT = 180
 
+# 판단에 필요한데 사용자 정보에 없는 항목 (화면이 추가 질문으로 묻는다, selectors.QUESTIONS 와 이름이 같아야 함)
+MISSING = ["소득", "주거 형태", "재산", "거주 기간", "일하는 형태", "건강·장애", "가족 관계", "그 밖에"]
+
 SYSTEM = """너는 한국 공공서비스 자격 판단기다. 사용자 정보와 서비스 목록을 받아 서비스마다 사용자가 받을 수 있는지 판단한다.
 
 판단 기준:
@@ -22,6 +25,7 @@ SYSTEM = """너는 한국 공공서비스 자격 판단기다. 사용자 정보�
 - 사용자 정보의 '해당 항목'에 없는 상태(예: 1인가구, 장애인, 임산부)는 해당하지 않는 것으로 본다.
 - 서비스 글에 적힌 내용만 근거로 삼고 추측으로 조건을 만들지 않는다.
 - reason 은 쉬운 한국어 한 문장(60자 이내)으로, 왜 그렇게 판단했는지 핵심 조건을 짚는다.
+- missing 은 '아마 해당'·'확인 필요'일 때 판단에 필요한데 사용자 정보에 없는 항목을 목록에서 고른다. '해당'·'해당 안 됨'이면 빈 목록.
 - 받은 모든 서비스 id 에 대해 결과를 하나씩 낸다."""
 
 SCHEMA = json.dumps({
@@ -35,8 +39,9 @@ SCHEMA = json.dumps({
                     "id": {"type": "string"},
                     "verdict": {"type": "string", "enum": ["해당", "아마 해당", "확인 필요", "해당 안 됨"]},
                     "reason": {"type": "string"},
+                    "missing": {"type": "array", "items": {"type": "string", "enum": MISSING}},
                 },
-                "required": ["id", "verdict", "reason"],
+                "required": ["id", "verdict", "reason", "missing"],
             },
         }
     },
@@ -62,7 +67,7 @@ async def judge(profile_text: str, services: list[dict], *, model: str | None = 
     is_error 면 RuntimeError.
 
     model·effort 를 주면 기본값(LLM_MODEL·LLM_EFFORT) 대신 쓴다 (bench 비교용).
-    돌려주는 값: {results: [{id, verdict, reason}], cost_usd, tokens_in, tokens_out}
+    돌려주는 값: {results: [{id, verdict, reason, missing}], cost_usd, tokens_in, tokens_out}
     """
     proc = await asyncio.create_subprocess_exec(
         "claude", "-p", "--model", model or MODEL, "--effort", effort or EFFORT, "--tools", "", "--strict-mcp-config",

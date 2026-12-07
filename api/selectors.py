@@ -38,6 +38,27 @@ INCOME_LABELS = {
     "JA0204": "101~200%", "JA0205": "200% 초과",
 }
 
+# 추가 질문: 판단이 끝난 뒤 '아마 해당'·'확인 필요'에서 많이 빠진 정보를 묻는다.
+# key 는 profile.extra 의 키, label 은 ai.MISSING 의 이름과 같다. income 은 profile.income(소득 구간 코드)에 넣는다.
+QUESTIONS = {
+    "income": {"label": "소득", "ask": "가구 소득은 기준 중위소득의 몇 % 쯤인가요?", "options": INCOME_LABELS},
+    "housing": {"label": "주거 형태", "ask": "지금 사는 집은요?",
+                "options": {"own": "자가", "jeonse": "전세", "monthly": "월세", "etc": "그 밖에 (부모님 집 등)"}},
+    "assets": {"label": "재산", "ask": "가구 재산(집 · 땅 · 예금 · 차 합계)은요?",
+               "options": {"a1": "5천만 원 이하", "a2": "5천만 ~ 1억 3천만 원", "a3": "1억 3천만 ~ 3억 원", "a4": "3억 원 넘음"}},
+    "residence": {"label": "거주 기간", "ask": "지금 사는 구에 산 지 얼마나 됐나요?",
+                  "options": {"r1": "6개월 미만", "r2": "6개월 ~ 1년", "r3": "1 ~ 3년", "r4": "3년 넘음"}},
+    "work": {"label": "일하는 형태", "ask": "지금 어떻게 일하고 있나요?",
+             "options": {"none": "일 안 함", "job": "직장 (4대 보험)", "free": "프리랜서 · 아르바이트", "biz": "자영업"}},
+    "health": {"label": "건강·장애", "ask": "건강 상태는요?",
+               "options": {"none": "특별히 없음", "disabled": "장애 등록", "chronic": "오래 치료 중인 병"}},
+    "family": {"label": "가족 관계", "ask": "가족은요?",
+               "options": {"single": "미혼", "married": "기혼 (자녀 없음)", "kids": "자녀 있음", "single_parent": "한부모"}},
+}
+QUESTION_BY_LABEL = {q["label"]: k for k, q in QUESTIONS.items()}
+MAX_QUESTIONS = 3
+UNSURE = ("아마 해당", "확인 필요")
+
 # 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y여야 통과한다.
 GROUP_TARGET = ["JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316",
                 "JA0317", "JA0318", "JA0319", "JA0320", "JA0326", "JA0327",
@@ -111,8 +132,10 @@ def _profile_text(me):
     sex = {"M": "남성", "F": "여성"}.get(me.get("sex"), "성별 모름")
     income = INCOME_LABELS.get(me.get("income"), "모름")
     codes = [CODE_LABELS.get(c, c) for c in me.get("codes") or []]
+    extra = "".join(f"\n- {QUESTIONS[k]['label']}: {QUESTIONS[k]['options'][v]}"
+                    for k, v in (me.get("extra") or {}).items() if k != "income")
     return (f"- 거주지: 서울특별시 {me['district']}\n- 나이: 만 {me['age']}세\n- 성별: {sex}\n"
-            f"- 가구 소득(기준 중위소득 대비): {income}\n- 해당 항목: {', '.join(codes) or '없음'}")
+            f"- 가구 소득(기준 중위소득 대비): {income}\n- 해당 항목: {', '.join(codes) or '없음'}{extra}")
 
 
 def _service_brief(s, limit=500):
@@ -158,6 +181,9 @@ def _check(profile: dict) -> None:
         raise BadProfile(f"알 수 없는 해당 항목: {', '.join(unknown)}")
     if profile.get("income") and profile["income"] not in INCOME_LABELS:
         raise BadProfile(f"알 수 없는 소득 구간: {profile['income']}")
+    for k, v in (profile.get("extra") or {}).items():
+        if k == "income" or k not in QUESTIONS or v not in QUESTIONS[k]["options"]:
+            raise BadProfile(f"알 수 없는 추가 답: {k}={v}")
 
 
 def _summary(s: dict) -> dict:
@@ -175,7 +201,8 @@ def _summary(s: dict) -> dict:
 
 def filter_list() -> dict:
     """입력 화면에서 고를 수 있는 구, 해당 항목, 소득 구간"""
-    return {"districts": DISTRICTS, "codes": CODE_LABELS, "income": INCOME_LABELS}
+    return {"districts": DISTRICTS, "codes": CODE_LABELS, "income": INCOME_LABELS,
+            "questions": {k: {"label": q["label"], "options": q["options"]} for k, q in QUESTIONS.items()}}
 
 
 def benefit_search(*, profile: dict) -> dict:
@@ -202,15 +229,27 @@ class Judging:
     실패한 묶음과 끝내 못 받은 서비스는 '확인 필요'(이유 NO_RESULT)로 두고, 묶음이 전부 실패하면 status 'failed'.
     """
 
-    def __init__(self, profile: dict, *, first: int | None = None, size: int | None = None,
-                 parallel: int | None = None, model: str | None = None, effort: str | None = None):
+    def __init__(self, profile: dict, *, base: "Judging | None" = None, first: int | None = None,
+                 size: int | None = None, parallel: int | None = None, model: str | None = None,
+                 effort: str | None = None):
+        """base 를 주면(추가 질문에 답한 뒤) base 에서 '해당'·'해당 안 됨'은 그대로 두고 '아마 해당'·'확인 필요'만 다시 판단"""
         _check(profile)
         self.profile = profile
         self.rows = _first_filter(profile, store.services, store.conditions)
-        self.chunks = _split(self.rows, FIRST_CHUNK if first is None else first, size or JUDGE_CHUNK)
+        self.verdicts: dict[str, dict] = {}
+        todo = self.rows
+        if base is not None:
+            todo = []
+            for s in self.rows:
+                old = base.verdicts.get(s["서비스ID"])
+                if old and old["verdict"] not in UNSURE and old["reason"] != NO_RESULT:
+                    self.verdicts[s["서비스ID"]] = old
+                else:
+                    todo.append(s)
+        self.rechecked = len(todo) if base is not None else None
+        self.chunks = _split(todo, FIRST_CHUNK if first is None else first, size or JUDGE_CHUNK)
         self.parallel = parallel or JUDGE_PARALLEL
         self.model, self.effort = model, effort
-        self.verdicts: dict[str, dict] = {}
         self.done_calls = 0
         self.errors: list[str] = []          # 실패한 묶음 호출
         self.retries = 0                      # AI 가 빠뜨린 서비스를 다시 물은 횟수
@@ -239,7 +278,8 @@ class Judging:
 
         def keep(results):
             for r in results:
-                self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", "")}
+                missing = [m for m in r.get("missing") or [] if m in QUESTION_BY_LABEL] if r["verdict"] in UNSURE else []
+                self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", ""), "missing": missing}
 
         async def one(chunk):
             async with sem:
@@ -267,6 +307,19 @@ class Judging:
         self.finished_at = time.monotonic()
         self.status = "failed" if self.chunks and len(self.errors) == len(self.chunks) else "done"
 
+    def questions(self) -> list[dict]:
+        """'아마 해당'·'확인 필요'에서 많이 빠진 정보 순으로 아직 안 물은 질문 MAX_QUESTIONS 개.
+        count = 그 정보가 빠진 서비스 수"""
+        answered = set(self.profile.get("extra") or {}) | ({"income"} if self.profile.get("income") else set())
+        counts: dict[str, int] = {}
+        for v in self.verdicts.values():
+            for label in v.get("missing") or []:
+                key = QUESTION_BY_LABEL[label]
+                if key not in answered:
+                    counts[key] = counts.get(key, 0) + 1
+        top = sorted(counts.items(), key=lambda kv: -kv[1])[:MAX_QUESTIONS]
+        return [{"key": k, "count": n, "ask": QUESTIONS[k]["ask"], "options": QUESTIONS[k]["options"]} for k, n in top]
+
     def view(self) -> dict:
         """지금까지 판단한 결과. '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬"""
         items, counts = [], {k: 0 for k in VERDICT_ORDER}
@@ -280,6 +333,7 @@ class Judging:
         items.sort(key=lambda i: (VERDICT_ORDER[i["verdict"]], not i["is_local"]))
         now = self.finished_at or time.monotonic()
         return {
+            "questions": self.questions() if self.status == "done" else [], "rechecked": self.rechecked,
             "status": self.status,
             "error": f"AI 판단에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
