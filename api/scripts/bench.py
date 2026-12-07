@@ -4,6 +4,7 @@
   python api/scripts/bench.py --save-baseline            지금 설정으로 돌려 기준 결과(bench/baseline.json)로 저장
   python api/scripts/bench.py --chunk 30 --label c30      설정을 바꿔 돌리고 기준과 비교
   python api/scripts/bench.py --cases songpa-33-pregnant  예시 일부만
+  python api/scripts/bench.py --mode rules --label r1       룰 판정을 AI 기준과 비교 (AI 안 부름, 몇 초)
 
 설정: --first(첫 묶음 크기) --chunk(묶음 크기) --parallel(동시 실행 수) --model --effort. 안 주면 api 기본값.
 예시는 하나씩 차례로 돌린다 (동시에 돌리면 서로 시간에 끼어들어서).
@@ -29,15 +30,20 @@ POSITIVE = {"해당", "아마 해당"}
 
 def _config(args) -> dict:
     """이번 실행의 설정 (안 준 값은 api 기본값으로 채워 기록)"""
-    return {"first": selectors.FIRST_CHUNK if args.first is None else args.first,
+    if args.mode == "rules":
+        return {"mode": "rules"}
+    return {"mode": "ai", "first": selectors.FIRST_CHUNK if args.first is None else args.first,
             "chunk": args.chunk or selectors.JUDGE_CHUNK, "parallel": args.parallel or selectors.JUDGE_PARALLEL,
             "model": args.model or ai.MODEL, "effort": args.effort or ai.EFFORT}
 
 
 async def run_case(case: dict, cfg: dict) -> dict:
     """예시 하나를 판단하고 측정 값과 판정(id → [판정, 이유])을 돌려준다"""
-    job = selectors.Judging(case["profile"], first=cfg["first"], size=cfg["chunk"],
-                            parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
+    if cfg["mode"] == "rules":
+        job = selectors.RuleJudging(case["profile"])
+    else:
+        job = selectors.Judging(case["profile"], first=cfg["first"], size=cfg["chunk"],
+                                parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
     await job.run()
     v = job.view()
     metrics = {k: v[k] for k in ("status", "searched", "llm_calls", "failed_calls", "retries", "omitted",
@@ -55,8 +61,10 @@ def compare(now: dict, base: dict) -> dict:
     common = [sid for sid in shared if a[sid][1] != selectors.NO_RESULT and b[sid][1] != selectors.NO_RESULT]
     same = sum(1 for sid in common if a[sid][0] == b[sid][0])
     missed = [sid for sid in common if b[sid][0] in POSITIVE and a[sid][0] == "해당 안 됨"]
+    shown = sum(1 for sid in common if (a[sid][0] != "해당 안 됨") == (b[sid][0] != "해당 안 됨"))
     gained = [sid for sid in common if b[sid][0] == "해당 안 됨" and a[sid][0] in POSITIVE]
     return {"common": len(common), "agree": round(100 * same / len(common), 1) if common else None,
+            "shown_agree": round(100 * shown / len(common), 1) if common else None,
             "missed": missed, "gained": gained, "no_result": len(shared) - len(common),
             "only_now": len(set(a) - set(b)), "only_base": len(set(b) - set(a))}
 
@@ -97,7 +105,8 @@ def report(results: list[dict], base: dict | None) -> None:
         extra = f", 1차 거르기 차이 지금만 {d['only_now']} · 기준만 {d['only_base']}" if d["only_now"] or d["only_base"] else ""
         if d["no_result"]:
             extra += f", 판단 못 받음 {d['no_result']}개는 비교에서 뺌"
-        print(f"  {r['id']}: 일치 {d['agree']}% ({d['common']}개), 빠뜨림 {len(d['missed'])}, 새로 해당 {len(d['gained'])}{extra}")
+        print(f"  {r['id']}: 일치 {d['agree']}% · 화면 표시 일치 {d['shown_agree']}% ({d['common']}개), "
+              f"빠뜨림 {len(d['missed'])}, 새로 해당 {len(d['gained'])}{extra}")
         for sid in d["missed"][:5]:
             print(f"     - 빠뜨림 {_name(sid)}")
         for sid in d["gained"][:3]:
@@ -107,6 +116,7 @@ def report(results: list[dict], base: dict | None) -> None:
 async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cases", help="돌릴 예시 id (쉼표로), 안 주면 전부")
+    p.add_argument("--mode", choices=["ai", "rules"], default="ai", help="ai: claude -p 판정 · rules: 룰 판정 (AI 안 부름, 바로 끝남)")
     p.add_argument("--first", type=int)
     p.add_argument("--chunk", type=int)
     p.add_argument("--parallel", type=int)
