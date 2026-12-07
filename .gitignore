@@ -6,3 +6,4 @@ __pycache__/
 # 받은 원본과 만든 DB 는 스크립트로 다시 만든다 (api/scripts)
 data/
 bench/runs/
+.run/
