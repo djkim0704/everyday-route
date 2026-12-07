@@ -47,14 +47,16 @@ async def run_case(case: dict, cfg: dict) -> dict:
 
 
 def compare(now: dict, base: dict) -> dict:
-    """같은 예시의 판정을 기준과 비교한다. 1차 거르기가 바뀌면 겹치는 서비스만 비교"""
+    """같은 예시의 판정을 기준과 비교한다. 1차 거르기가 바뀌면 겹치는 서비스만 비교.
+    어느 쪽이든 판단을 못 받은 서비스(실패한 묶음)는 판정이 아니라서 빼고 no_result 로 센다"""
     a, b = now["verdicts"], base["verdicts"]
-    common = [sid for sid in a if sid in b]
+    shared = [sid for sid in a if sid in b]
+    common = [sid for sid in shared if a[sid][1] != selectors.NO_RESULT and b[sid][1] != selectors.NO_RESULT]
     same = sum(1 for sid in common if a[sid][0] == b[sid][0])
     missed = [sid for sid in common if b[sid][0] in POSITIVE and a[sid][0] == "해당 안 됨"]
     gained = [sid for sid in common if b[sid][0] == "해당 안 됨" and a[sid][0] in POSITIVE]
     return {"common": len(common), "agree": round(100 * same / len(common), 1) if common else None,
-            "missed": missed, "gained": gained,
+            "missed": missed, "gained": gained, "no_result": len(shared) - len(common),
             "only_now": len(set(a) - set(b)), "only_base": len(set(b) - set(a))}
 
 
@@ -70,7 +72,8 @@ def report(results: list[dict], base: dict | None) -> None:
     for r in results:
         c = r["counts"]
         calls = f"{r['llm_calls']}" + (f"!{r['failed_calls']}" if r["failed_calls"] else "")
-        print(f"{r['id']:<32} {r['searched']:>4} {calls:>5} {r['first_seconds'] or '-':>6}s {r['seconds']:>5}s "
+        first = "-" if r["first_seconds"] is None else f"{r['first_seconds']}s"
+        print(f"{r['id']:<32} {r['searched']:>4} {calls:>5} {first:>7} {r['seconds']:>5}s "
               f"${r['cost_usd']:<7} {r['tokens_in']:>8} {r['tokens_out']:>8}  "
               f"{c['해당']}/{c['아마 해당']}/{c['확인 필요']}/{c['해당 안 됨']}")
     total = lambda k: round(sum(r[k] for r in results), 4)  # noqa: E731
@@ -89,6 +92,8 @@ def report(results: list[dict], base: dict | None) -> None:
             continue
         d = compare(r, by_id[r["id"]])
         extra = f", 1차 거르기 차이 지금만 {d['only_now']} · 기준만 {d['only_base']}" if d["only_now"] or d["only_base"] else ""
+        if d["no_result"]:
+            extra += f", 판단 못 받음 {d['no_result']}개는 비교에서 뺌"
         print(f"  {r['id']}: 일치 {d['agree']}% ({d['common']}개), 빠뜨림 {len(d['missed'])}, 새로 해당 {len(d['gained'])}{extra}")
         for sid in d["missed"][:5]:
             print(f"     - 빠뜨림 {_name(sid)}")

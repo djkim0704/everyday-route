@@ -148,6 +148,7 @@ FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))
 JUDGE_CHUNK = int(os.environ.get("JUDGE_CHUNK", "20"))
 JUDGE_PARALLEL = int(os.environ.get("JUDGE_PARALLEL", "12"))
 VERDICT_ORDER = {"해당": 0, "아마 해당": 1, "확인 필요": 2, "해당 안 됨": 3}
+NO_RESULT = "판단 결과를 받지 못했어요."   # 실패한 묶음의 서비스에 붙는 이유 (bench 가 비교에서 뺄 때도 씀)
 
 
 def _check(profile: dict) -> None:
@@ -241,7 +242,7 @@ class Judging:
                         self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", "")}
                 for s in chunk:
                     self.verdicts.setdefault(s["서비스ID"], {"verdict": "확인 필요",
-                                                           "reason": "판단 결과를 받지 못했어요."})
+                                                           "reason": NO_RESULT})
                 self.done_calls += 1
                 if self.first_at is None:
                     self.first_at = time.monotonic()
