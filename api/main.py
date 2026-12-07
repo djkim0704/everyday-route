@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api import selectors, store
+from api import jobs, selectors, store
 
 
 @asynccontextmanager
@@ -49,12 +49,6 @@ async def _bad_profile(request: Request, exc: selectors.BadProfile):
     return _error(400, str(exc))
 
 
-@app.exception_handler(selectors.AiFailed)
-async def _ai_failed(request: Request, exc: selectors.AiFailed):
-    """AI 판단 호출이 전부 실패 → 502"""
-    return _error(502, str(exc))
-
-
 class Profile(BaseModel):
     """화면에서 보내는 내 상황"""
     district: Literal["광진구", "송파구", "강동구"]
@@ -78,8 +72,18 @@ def find(p: Profile):
 
 @app.post("/results")
 async def results(p: Profile):
-    """조건으로 거른 뒤 AI 가 판단한 결과 (40초쯤)"""
-    return await selectors.benefit_recommend(profile=p.model_dump())
+    """조건으로 거른 뒤 AI 판단을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업)"""
+    job_id, job = jobs.start(p.model_dump())
+    return {"job_id": job_id, **job.view()}
+
+
+@app.get("/results/jobs/{job_id}")
+def result_job(job_id: str):
+    """판단 작업의 지금까지 결과와 진행 상태 (status: running | done | failed)"""
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
+    return {"job_id": job_id, **job.view()}
 
 
 @app.get("/results/{benefit_id}")

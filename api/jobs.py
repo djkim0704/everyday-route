@@ -1,0 +1,47 @@
+"""AI 판단 작업을 백그라운드로 돌리고 id 로 찾는다 (메모리에만, api 를 다시 켜면 사라짐).
+
+같은 상황(profile)으로 1시간 안에 다시 오면 새로 판단하지 않고 같은 작업을 돌려준다.
+"""
+import asyncio
+import hashlib
+import json
+import time
+import uuid
+
+from api.selectors import Judging
+
+TTL = 60 * 60
+
+_jobs: dict[str, Judging] = {}
+_by_key: dict[str, str] = {}
+_tasks: set[asyncio.Task] = set()   # 돌고 있는 작업이 가비지 컬렉션되지 않게 잡아 둔다
+
+
+def _clean() -> None:
+    """1시간 지난 작업을 지운다"""
+    now = time.monotonic()
+    for jid in [j for j, job in _jobs.items() if now - job.started > TTL]:
+        del _jobs[jid]
+    for key in [k for k, jid in _by_key.items() if jid not in _jobs]:
+        del _by_key[key]
+
+
+def start(profile: dict) -> tuple[str, Judging]:
+    """판단을 시작하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것(실패한 것은 새로)"""
+    _clean()
+    key = hashlib.sha256(json.dumps(profile, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    jid = _by_key.get(key)
+    if jid in _jobs and _jobs[jid].status != "failed":
+        return jid, _jobs[jid]
+    job = Judging(profile)
+    jid = uuid.uuid4().hex[:12]
+    _jobs[jid], _by_key[key] = job, jid
+    task = asyncio.create_task(job.run())
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return jid, job
+
+
+def get(job_id: str) -> Judging | None:
+    """작업 id 로 찾는다. 없거나 1시간 지났으면 None"""
+    return _jobs.get(job_id)

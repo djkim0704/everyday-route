@@ -55,16 +55,17 @@ def _prompt(profile_text: str, services: list[dict]) -> str:
     return "\n".join(lines)
 
 
-async def judge(profile_text: str, services: list[dict]) -> dict:
+async def judge(profile_text: str, services: list[dict], *, model: str | None = None, effort: str | None = None) -> dict:
     """서비스 묶음 하나를 `claude -p`(Haiku, 도구 없음)로 판단한다.
 
     출력은 SCHEMA(JSON 스키마)로 고정한다. TIMEOUT(180초)을 넘기거나, 종료 코드가 0이 아니거나,
     is_error 면 RuntimeError.
 
-    돌려주는 값: {results: [{id, verdict, reason}], cost_usd}
+    model·effort 를 주면 기본값(LLM_MODEL·LLM_EFFORT) 대신 쓴다 (bench 비교용).
+    돌려주는 값: {results: [{id, verdict, reason}], cost_usd, tokens_in, tokens_out}
     """
     proc = await asyncio.create_subprocess_exec(
-        "claude", "-p", "--model", MODEL, "--effort", EFFORT, "--tools", "", "--strict-mcp-config",
+        "claude", "-p", "--model", model or MODEL, "--effort", effort or EFFORT, "--tools", "", "--strict-mcp-config",
         "--no-session-persistence", "--system-prompt", SYSTEM,
         "--output-format", "json", "--json-schema", SCHEMA,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -79,5 +80,9 @@ async def judge(profile_text: str, services: list[dict]) -> dict:
     data = json.loads(out)
     if data.get("is_error"):
         raise RuntimeError(str(data.get("result"))[:300])
+    usage = data.get("usage") or {}
     return {"results": (data.get("structured_output") or {}).get("results", []),
-            "cost_usd": data.get("total_cost_usd") or 0}
+            "cost_usd": data.get("total_cost_usd") or 0,
+            "tokens_in": sum(usage.get(k) or 0 for k in
+                             ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
+            "tokens_out": usage.get("output_tokens") or 0}

@@ -3,7 +3,7 @@
 main.py 의 주소는 여기 함수만 부른다. 이름은 <대상>_<동작> (HackSoft Django Styleguide).
   filter_list()                         화면에서 고를 수 있는 항목
   benefit_search(*, profile)            조건 코드로 거른 목록
-  benefit_recommend(*, profile)         거른 뒤 AI 판단 (async)
+  Judging(profile)                      거른 뒤 AI 판단 (묶음마다 결과가 쌓임, api/jobs.py 가 돌림)
   benefit_get(*, benefit_id)            상세 (없으면 None)
 
 profile: {district, age, sex('M'|'F'|None), income(JA02xx|None), codes[list]}
@@ -18,10 +18,6 @@ from api import ai, store
 
 class BadProfile(ValueError):
     """화면에서 보낸 조건 코드가 목록에 없음 → 400"""
-
-
-class AiFailed(RuntimeError):
-    """AI 판단이 전부 실패함 → 502"""
 
 
 DISTRICTS = ["광진구", "송파구", "강동구"]
@@ -148,6 +144,7 @@ def _first_filter(me, services, conds):
 
 # ---- 공개 selectors ----
 
+FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))
 JUDGE_CHUNK = int(os.environ.get("JUDGE_CHUNK", "20"))
 JUDGE_PARALLEL = int(os.environ.get("JUDGE_PARALLEL", "12"))
 VERDICT_ORDER = {"해당": 0, "아마 해당": 1, "확인 필요": 2, "해당 안 됨": 3}
@@ -187,46 +184,92 @@ def benefit_search(*, profile: dict) -> dict:
     return {"total": len(items), "local_total": sum(1 for i in items if i["is_local"]), "items": items}
 
 
-async def benefit_recommend(*, profile: dict) -> dict:
-    """조건으로 거른 뒤 AI 가 서비스마다 받을 수 있는지 판단한다.
+def _split(rows: list, first: int, size: int) -> list[list]:
+    """앞 first 개를 첫 묶음으로, 나머지는 size 개씩 나눈다 (첫 결과를 빨리 띄우려고 첫 묶음만 작게)"""
+    if not rows:
+        return []
+    head, rest = ([rows[:first]], rows[first:]) if first else ([], rows)
+    return head + [rest[i:i + size] for i in range(0, len(rest), size)]
 
-    거른 서비스를 JUDGE_CHUNK(20)개씩 묶어 ai.judge 를 부르고, 동시에 JUDGE_PARALLEL(12)개까지 돌린다.
-    일부 묶음이 실패하면 그 서비스는 '확인 필요'로 두고, 전부 실패하면 AiFailed(→ 502).
-    '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬한다.
 
-    돌려주는 값: {searched, counts(판정별 개수), items, llm_calls, failed_calls, seconds}
+class Judging:
+    """AI 판단 한 번. 묶음이 끝날 때마다 결과가 쌓이고 view() 로 지금까지 결과를 본다.
+
+    조건으로 거른 서비스를 첫 묶음 FIRST_CHUNK(5)개, 나머지 JUDGE_CHUNK(20)개씩 나눠
+    ai.judge 를 동시에 JUDGE_PARALLEL(12)개까지 앞 묶음부터 돌린다.
+    실패한 묶음의 서비스는 '확인 필요'로 두고, 전부 실패하면 status 'failed'.
     """
-    _check(profile)
-    rows = _first_filter(profile, store.services, store.conditions)
-    chunks = [rows[i:i + JUDGE_CHUNK] for i in range(0, len(rows), JUDGE_CHUNK)]
-    sem = asyncio.Semaphore(JUDGE_PARALLEL)
-    text = _profile_text(profile)
-    started = time.monotonic()
 
-    async def one(chunk):
-        async with sem:
-            return await ai.judge(text, [_service_brief(s) for s in chunk])
+    def __init__(self, profile: dict, *, first: int | None = None, size: int | None = None,
+                 parallel: int | None = None, model: str | None = None, effort: str | None = None):
+        _check(profile)
+        self.profile = profile
+        self.rows = _first_filter(profile, store.services, store.conditions)
+        self.chunks = _split(self.rows, FIRST_CHUNK if first is None else first, size or JUDGE_CHUNK)
+        self.parallel = parallel or JUDGE_PARALLEL
+        self.model, self.effort = model, effort
+        self.verdicts: dict[str, dict] = {}
+        self.done_calls = 0
+        self.errors: list[str] = []
+        self.cost = 0.0
+        self.tokens_in = self.tokens_out = 0
+        self.status = "running"
+        self.started = time.monotonic()
+        self.first_at: float | None = None
+        self.finished_at: float | None = None
 
-    outs = await asyncio.gather(*(one(c) for c in chunks), return_exceptions=True)
-    verdicts, errors = {}, []
-    for out in outs:
-        if isinstance(out, Exception):
-            errors.append(str(out))
-            continue
-        for r in out["results"]:
-            verdicts[r["id"]] = r
-    if chunks and len(errors) == len(chunks):
-        raise AiFailed(f"AI 판단에 실패했어요: {errors[0]}")
+    async def run(self) -> None:
+        """모든 묶음을 판단한다. 끝나면 status 가 done 또는 failed"""
+        sem = asyncio.Semaphore(self.parallel)   # 기다리는 순서대로 들어가서 앞 묶음이 먼저 돈다
+        text = _profile_text(self.profile)
 
-    items, counts = [], {k: 0 for k in VERDICT_ORDER}
-    for s in rows:
-        v = verdicts.get(s["서비스ID"]) or {"verdict": "확인 필요", "reason": "판단 결과를 받지 못했어요."}
-        counts[v["verdict"]] += 1
-        if v["verdict"] != "해당 안 됨":
-            items.append({**_summary(s), "verdict": v["verdict"], "reason": v["reason"]})
-    items.sort(key=lambda i: (VERDICT_ORDER[i["verdict"]], not i["is_local"]))
-    return {"searched": len(rows), "counts": counts, "items": items, "llm_calls": len(chunks),
-            "failed_calls": len(errors), "seconds": round(time.monotonic() - started, 1)}
+        async def one(chunk):
+            async with sem:
+                try:
+                    out = await ai.judge(text, [_service_brief(s) for s in chunk],
+                                         model=self.model, effort=self.effort)
+                except Exception as e:  # noqa: BLE001 — 묶음 하나가 실패해도 나머지는 계속
+                    self.errors.append(str(e))
+                    out = {"results": []}
+                else:
+                    self.cost += out["cost_usd"]
+                    self.tokens_in += out["tokens_in"]
+                    self.tokens_out += out["tokens_out"]
+                for r in out["results"]:
+                    if r.get("verdict") in VERDICT_ORDER:
+                        self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", "")}
+                for s in chunk:
+                    self.verdicts.setdefault(s["서비스ID"], {"verdict": "확인 필요",
+                                                           "reason": "판단 결과를 받지 못했어요."})
+                self.done_calls += 1
+                if self.first_at is None:
+                    self.first_at = time.monotonic()
+
+        await asyncio.gather(*(one(c) for c in self.chunks))
+        self.finished_at = time.monotonic()
+        self.status = "failed" if self.chunks and len(self.errors) == len(self.chunks) else "done"
+
+    def view(self) -> dict:
+        """지금까지 판단한 결과. '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬"""
+        items, counts = [], {k: 0 for k in VERDICT_ORDER}
+        for s in self.rows:
+            v = self.verdicts.get(s["서비스ID"])
+            if not v:
+                continue
+            counts[v["verdict"]] += 1
+            if v["verdict"] != "해당 안 됨":
+                items.append({**_summary(s), "verdict": v["verdict"], "reason": v["reason"]})
+        items.sort(key=lambda i: (VERDICT_ORDER[i["verdict"]], not i["is_local"]))
+        now = self.finished_at or time.monotonic()
+        return {
+            "status": self.status,
+            "error": f"AI 판단에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
+            "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
+            "llm_calls": len(self.chunks), "done_calls": self.done_calls, "failed_calls": len(self.errors),
+            "first_seconds": round(self.first_at - self.started, 1) if self.first_at else None,
+            "seconds": round(now - self.started, 1),
+            "cost_usd": round(self.cost, 4), "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
+        }
 
 
 def benefit_get(*, benefit_id: str) -> dict | None:
