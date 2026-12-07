@@ -10,6 +10,7 @@
     <span>첫 결과 <b>{% if data.first_seconds is not None %}{{ data.first_seconds }}초{% else %}-{% endif %}</b></span>
     <span>{% if running %}경과{% else %}전체{% endif %} <b>{{ data.seconds }}초</b></span>
     <span>AI 호출 <b>{{ data.done_calls }}/{{ data.llm_calls }}</b>{% if data.failed_calls %} (실패 {{ data.failed_calls }}){% endif %}</span>
+    <span>다시 물음 <b>{{ data.retries }}</b>{% if data.omitted %} (못 받음 {{ data.omitted }}){% endif %}</span>
     <span>비용 <b>${{ data.cost_usd }}</b></span>
     <span>토큰 입력 <b>{{ data.tokens_in }}</b></span>
     <span>토큰 출력 <b>{{ data.tokens_out }}</b></span>

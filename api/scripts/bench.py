@@ -40,7 +40,8 @@ async def run_case(case: dict, cfg: dict) -> dict:
                             parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
     await job.run()
     v = job.view()
-    metrics = {k: v[k] for k in ("status", "searched", "llm_calls", "failed_calls", "first_seconds", "seconds",
+    metrics = {k: v[k] for k in ("status", "searched", "llm_calls", "failed_calls", "retries", "omitted",
+                                 "first_seconds", "seconds",
                                  "cost_usd", "tokens_in", "tokens_out", "counts")}
     return {"id": case["id"], "label": case["label"], **metrics, "errors": job.errors,
             "verdicts": {sid: [x["verdict"], x["reason"]] for sid, x in job.verdicts.items()}}
@@ -80,6 +81,8 @@ def report(results: list[dict], base: dict | None) -> None:
     print(f"{'합계':<32} {'':>4} {'':>5} {'':>7} {total('seconds'):>5}s ${total('cost_usd'):<7} "
           f"{total('tokens_in'):>8} {total('tokens_out'):>8}")
     for r in results:
+        if r.get("retries"):
+            print(f"  · {r['id']} AI 가 서비스를 빠뜨려 다시 물음 {r['retries']}번, 끝내 못 받음 {r.get('omitted', 0)}개")
         for e in r["errors"][:3]:
             print(f"  ! {r['id']} 실패한 호출: {e[:200]}")
     if not base:

@@ -198,7 +198,8 @@ class Judging:
 
     조건으로 거른 서비스를 첫 묶음 FIRST_CHUNK(5)개, 나머지 JUDGE_CHUNK(20)개씩 나눠
     ai.judge 를 동시에 JUDGE_PARALLEL(12)개까지 앞 묶음부터 돌린다.
-    실패한 묶음의 서비스는 '확인 필요'로 두고, 전부 실패하면 status 'failed'.
+    AI 가 답에서 빠뜨린 서비스는 그것만 모아 한 번 더 묻는다 (retries, 끝내 못 받으면 omitted).
+    실패한 묶음과 끝내 못 받은 서비스는 '확인 필요'(이유 NO_RESULT)로 두고, 묶음이 전부 실패하면 status 'failed'.
     """
 
     def __init__(self, profile: dict, *, first: int | None = None, size: int | None = None,
@@ -211,7 +212,10 @@ class Judging:
         self.model, self.effort = model, effort
         self.verdicts: dict[str, dict] = {}
         self.done_calls = 0
-        self.errors: list[str] = []
+        self.errors: list[str] = []          # 실패한 묶음 호출
+        self.retries = 0                      # AI 가 빠뜨린 서비스를 다시 물은 횟수
+        self.retry_errors: list[str] = []     # 다시 묻기가 실패한 것
+        self.omitted = 0                      # 다시 물어도 끝내 판단을 못 받은 서비스 수
         self.cost = 0.0
         self.tokens_in = self.tokens_out = 0
         self.status = "running"
@@ -224,25 +228,37 @@ class Judging:
         sem = asyncio.Semaphore(self.parallel)   # 기다리는 순서대로 들어가서 앞 묶음이 먼저 돈다
         text = _profile_text(self.profile)
 
+        async def ask(chunk) -> list[dict]:
+            """묶음 하나를 물어 묶음 안 서비스의 올바른 판정만 돌려준다 (묶음에 없는 id · 이상한 판정은 버림)"""
+            out = await ai.judge(text, [_service_brief(s) for s in chunk], model=self.model, effort=self.effort)
+            self.cost += out["cost_usd"]
+            self.tokens_in += out["tokens_in"]
+            self.tokens_out += out["tokens_out"]
+            ids = {s["서비스ID"] for s in chunk}
+            return [r for r in out["results"] if r.get("id") in ids and r.get("verdict") in VERDICT_ORDER]
+
+        def keep(results):
+            for r in results:
+                self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", "")}
+
         async def one(chunk):
             async with sem:
                 try:
-                    out = await ai.judge(text, [_service_brief(s) for s in chunk],
-                                         model=self.model, effort=self.effort)
+                    keep(await ask(chunk))
                 except Exception as e:  # noqa: BLE001 — 묶음 하나가 실패해도 나머지는 계속
                     self.errors.append(str(e))
-                    out = {"results": []}
                 else:
-                    self.cost += out["cost_usd"]
-                    self.tokens_in += out["tokens_in"]
-                    self.tokens_out += out["tokens_out"]
-                ids = {s["서비스ID"] for s in chunk}
-                for r in out["results"]:
-                    if r.get("id") in ids and r.get("verdict") in VERDICT_ORDER:   # 묶음에 없는 id 는 버림
-                        self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", "")}
+                    # 호출은 성공했는데 AI 가 답에서 빠뜨린 서비스는 그것만 모아 한 번 더 묻는다
+                    missing = [s for s in chunk if s["서비스ID"] not in self.verdicts]
+                    if missing:
+                        self.retries += 1
+                        try:
+                            keep(await ask(missing))
+                        except Exception as e:  # noqa: BLE001 — 다시 묻기가 실패하면 빠진 채로 둔다
+                            self.retry_errors.append(str(e))
+                        self.omitted += sum(1 for s in missing if s["서비스ID"] not in self.verdicts)
                 for s in chunk:
-                    self.verdicts.setdefault(s["서비스ID"], {"verdict": "확인 필요",
-                                                           "reason": NO_RESULT})
+                    self.verdicts.setdefault(s["서비스ID"], {"verdict": "확인 필요", "reason": NO_RESULT})
                 self.done_calls += 1
                 if self.first_at is None:
                     self.first_at = time.monotonic()
@@ -268,6 +284,7 @@ class Judging:
             "error": f"AI 판단에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
             "llm_calls": len(self.chunks), "done_calls": self.done_calls, "failed_calls": len(self.errors),
+            "retries": self.retries, "omitted": self.omitted,
             "first_seconds": round(self.first_at - self.started, 1) if self.first_at else None,
             "seconds": round(now - self.started, 1),
             "cost_usd": round(self.cost, 4), "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
