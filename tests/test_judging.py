@@ -147,6 +147,73 @@ class OmitTest(Base):
         self.assertEqual(sum(1 for x in job.verdicts.values() if x["reason"] == selectors.NO_RESULT), 2)
 
 
+def _judge_by(table):
+    """서비스 번호(S000) → (판정, missing) 표대로 답하는 가짜 ai.judge. 받은 서비스 id 를 calls 에 남김"""
+    calls = []
+
+    async def judge(text, services, *, model=None, effort=None):
+        calls.append((text, [s["id"] for s in services]))
+        return {"results": [{"id": s["id"], "verdict": table[s["id"]][0], "reason": "이유", "missing": table[s["id"]][1]}
+                            for s in services], "cost_usd": 0, "tokens_in": 0, "tokens_out": 0}
+    return judge, calls
+
+
+class QuestionTest(Base):
+    """추가 질문: 많이 빠진 정보를 묻고, 답하면 불확실한 것만 다시 판단"""
+
+    def setUp(self):
+        super().setUp()
+        self.table = {}
+        for i in range(30):
+            sid = f"S{i:03d}"
+            if i < 10:
+                self.table[sid] = ("해당", [])
+            elif i < 15:
+                self.table[sid] = ("해당 안 됨", ["소득"])              # 해당 안 됨의 missing 은 버림
+            elif i < 25:
+                self.table[sid] = ("확인 필요", ["소득", "주거 형태"])
+            else:
+                self.table[sid] = ("아마 해당", ["거주 기간", "그 밖에"])
+
+    def test_questions_by_count(self):
+        judge, _ = _judge_by(self.table)
+        with mock.patch.object(ai, "judge", judge):
+            job = selectors.Judging(PROFILE)
+            self.assertEqual(job.view()["questions"], [])          # 판단 중에는 묻지 않음
+            asyncio.run(job.run())
+        q = job.view()["questions"]
+        self.assertEqual([(x["key"], x["count"]) for x in q], [("income", 10), ("housing", 10), ("residence", 5)])
+        self.assertEqual(job.verdicts["S010"]["missing"], [])
+
+    def test_answered_not_asked_again(self):
+        judge, _ = _judge_by(self.table)
+        with mock.patch.object(ai, "judge", judge):
+            job = selectors.Judging({**PROFILE, "income": "JA0203", "extra": {"housing": "monthly"}})
+            asyncio.run(job.run())
+        self.assertEqual([x["key"] for x in job.view()["questions"]], ["residence"])
+
+    def test_refine_only_unsure(self):
+        judge, calls = _judge_by(self.table)
+        with mock.patch.object(ai, "judge", judge):
+            base = selectors.Judging(PROFILE)
+            asyncio.run(base.run())
+            calls.clear()
+            self.table.update({f"S{i:03d}": ("해당", []) for i in range(15, 30)})   # 답을 받으니 해당으로
+            job = selectors.Judging({**PROFILE, "extra": {"housing": "monthly"}}, base=base)
+            asyncio.run(job.run())
+        asked = [sid for _, ids in calls for sid in ids]
+        self.assertEqual(sorted(asked), [f"S{i:03d}" for i in range(15, 30)])
+        self.assertIn("주거 형태: 월세", calls[0][0])
+        v = job.view()
+        self.assertEqual((v["rechecked"], v["counts"]["해당"], v["counts"]["해당 안 됨"]), (15, 25, 5))
+        self.assertEqual(v["questions"], [])
+
+    def test_bad_extra(self):
+        for extra in ({"housing": "castle"}, {"nope": "x"}, {"income": "JA0201"}):
+            with self.assertRaises(selectors.BadProfile):
+                selectors.Judging({**PROFILE, "extra": extra})
+
+
 class RegionTest(unittest.TestCase):
     def test_other_district_agency_excluded(self):
         s = _service(1, org="서울특별시노원구시설관리공단", kind="지방공기업")
