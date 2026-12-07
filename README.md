@@ -6,7 +6,8 @@
 ```
 api/                FastAPI (8001)
   main.py           주소만 (받고 → selectors 부르고 → 돌려주기)
-  selectors.py      실제 일: 조건 거르기, AI 판단 묶기, 상세 꺼내기
+  selectors.py      실제 일: 조건 거르기, AI 판단(Judging: 묶음마다 결과가 쌓임), 상세 꺼내기
+  jobs.py           AI 판단 작업을 백그라운드로 돌리고 id 로 찾기 (메모리, 같은 상황은 1시간 재사용)
   ai.py             claude -p (Haiku) 호출
   store.py          data/app.db 읽기
   migrations/       표 모양 SQL (001_services · 002_places), build_db.py 가 번호 순서로 적용
@@ -15,7 +16,7 @@ api/                FastAPI (8001)
 ui/                 Django (8000), DB 없음
   config/           settings.py · urls.py · wsgi.py
   pages/            views.py(화면 연결) · urls.py · api.py(api 호출 함수)
-  templates/        base · index(입력) · results(결과: 목록|지도 탭) · detail(상세)
+  templates/        base · index(입력) · results(결과: 목록|지도 탭) · _results_body(결과 본문, 판단 중 1초마다 다시 그림) · detail(상세)
   static/           app.css
 data/
   raw/              공공서비스 API 원본 JSON
@@ -28,7 +29,8 @@ data/
 | 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
 |---|---|---|
 | `/` 입력 | `GET /options` | 고를 수 있는 구 · 해당 항목 · 소득 구간 |
-| `/results` 결과 (목록 \| 지도 탭, `?view=map`) | `POST /results` | 조건으로 거른 뒤 AI 판단 (40초쯤, ui 가 1시간 저장) |
+| `/results` 결과 (목록 \| 지도 탭, `?view=map`) | `POST /results` | 조건으로 거른 뒤 AI 판단을 시작하고 바로 `job_id`·지금 상태 (같은 상황이면 1시간 동안 같은 작업) |
+| `/results/part?job=` 결과 본문 (판단 중 1초마다) | `GET /results/jobs/{job_id}` | 지금까지 판단한 결과 · 진행(`status` running\|done\|failed, `judged`/`searched`, `done_calls`/`llm_calls`) · 측정(`first_seconds`, `seconds`, `cost_usd`, `tokens_in`·`tokens_out`) |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 |
 | — | `POST /find` | AI 없이 조건으로만 거르기 (확인용) |
 
@@ -72,4 +74,6 @@ uv run --no-project --with-requirements requirements.txt uvicorn api.main:app --
 cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt python manage.py runserver 8000
 ```
 
-AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_CHUNK`(20), `JUDGE_PARALLEL`(12)
+AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `JUDGE_CHUNK`(20), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
+
+결과 화면 위 점선 상자는 측정 바다: 판단 진행, 첫 결과까지 · 전체 시간, AI 호출 수, 비용, 토큰. 예시(송파구 33세 임신 중 380개): 첫 결과 7.2초, 전체 42.9초, 호출 20번, $0.07.
