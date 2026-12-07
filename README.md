@@ -31,7 +31,8 @@ data/
 | `/` 입력 | `GET /options` | 고를 수 있는 구 · 해당 항목 · 소득 구간 |
 | `/results` 결과 (목록 \| 지도 탭, `?view=map`) | `POST /results` | 조건으로 거른 뒤 AI 판단을 시작하고 바로 `job_id`·지금 상태 (같은 상황이면 1시간 동안 같은 작업) |
 | `/results/part?job=` 결과 본문 (판단 중 1초마다) | `GET /results/jobs/{job_id}` | 지금까지 판단한 결과 · 진행(`status` running\|done\|failed, `judged`/`searched`, `done_calls`/`llm_calls`) · 측정(`first_seconds`, `seconds`, `cost_usd`, `tokens_in`·`tokens_out`) |
-| `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 |
+| `/results/refine` 추가 질문 답 (POST) | `POST /results` + `extra`·`base_job` | 판단이 끝나면 `questions`(많이 빠진 정보 3개)를 묻고, 답(`income` 또는 `extra`)과 이전 작업 `base_job` 을 주면 '아마 해당'·'확인 필요'만 다시 판단 (`rechecked`) |
+| `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
 | — | `POST /find` | AI 없이 조건으로만 거르기 (확인용) |
 
 에러는 `{"error": "메시지"}` + 4xx/5xx.

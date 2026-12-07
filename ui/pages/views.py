@@ -2,6 +2,7 @@
 
 /  입력  →  /results  결과(목록 | 지도 탭)  →  /results/{id}  상세
 결과는 api 가 백그라운드로 판단하고, 화면은 /results/part 를 1초마다 불러 쌓인 결과로 바꾼다.
+판단이 끝나면 많이 빠진 정보를 묻고(/results/refine), 답하면 불확실한 것만 다시 판단한다.
 """
 from django.core.cache import cache
 from django.http import Http404
@@ -45,6 +46,8 @@ def _body(data, profile, view):
         if profile.get("income"):
             tags.append(filters["income"].get(profile["income"], ""))
         tags += [filters["codes"].get(c, c) for c in profile.get("codes") or []]
+        qs = filters.get("questions", {})
+        tags += [qs[k]["options"].get(v, v) for k, v in (profile.get("extra") or {}).items() if k in qs]
     groups = []
     for key, title, tone in VERDICTS:
         items = [i for i in data["items"] if i["verdict"] == key]
@@ -79,11 +82,32 @@ def results(request):
     if not profile:
         return redirect("index")
     view = "map" if request.GET.get("view") == "map" else "list"
-    data, err = api.call("POST", "/results", json=profile)
+    base_job = request.session.pop("base_job", None)   # 추가 질문에 답한 직후 한 번만
+    data, err = api.call("POST", "/results", json={**profile, "base_job": base_job})
     ctx = {"error": err or (data and data["error"])}
     if data:
         ctx.update(_body(data, profile, view))
     return render(request, "results.html", ctx)
+
+
+def results_refine(request):
+    """추가 질문의 답을 세션 상황에 더하고, 이전 작업(job)을 base 로 다시 판단하러 /results 로 보낸다.
+    소득은 profile.income 에, 나머지는 profile.extra 에. '모름'(빈 값)은 넣지 않는다"""
+    profile = _profile(request)
+    if request.method != "POST" or not profile:
+        return redirect("results")
+    extra = dict(profile.get("extra") or {})
+    for k, v in request.POST.items():
+        if not k.startswith("q_") or not v:
+            continue
+        if k == "q_income":
+            profile["income"] = v
+        else:
+            extra[k[2:]] = v
+    profile["extra"] = extra
+    request.session["profile"] = profile
+    request.session["base_job"] = request.POST.get("job")
+    return redirect("results")
 
 
 def results_part(request):
