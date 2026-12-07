@@ -1,10 +1,16 @@
-"""AI 판단: `claude -p`(Haiku)로 서비스 자격을 판단한다.
+"""AI: `claude -p`(Haiku) 부르기.
+
+  extract(services)  서비스 글에서 조건만 뽑는다 (기본 흐름, 기준은 api/rules/extract.json). 판정은 api/judge.py 가 한다
+  judge(profile, services)  예전 방식: 자격을 바로 판단 (JUDGE_MODE=ai)
 
 컨테이너 안에서는 맥 키체인 로그인을 못 쓰므로 CLAUDE_CODE_OAUTH_TOKEN(`claude setup-token` 으로 발급)을 쓴다.
 """
 import asyncio
+import hashlib
 import json
 import os
+
+from api import extract as _rules
 
 MODEL = os.environ.get("LLM_MODEL", "haiku")
 EFFORT = os.environ.get("LLM_EFFORT", "low")
@@ -60,23 +66,17 @@ def _prompt(profile_text: str, services: list[dict]) -> str:
     return "\n".join(lines)
 
 
-async def judge(profile_text: str, services: list[dict], *, model: str | None = None, effort: str | None = None) -> dict:
-    """서비스 묶음 하나를 `claude -p`(Haiku, 도구 없음)로 판단한다.
-
-    출력은 SCHEMA(JSON 스키마)로 고정한다. TIMEOUT(180초)을 넘기거나, 종료 코드가 0이 아니거나,
-    is_error 면 RuntimeError.
-
-    model·effort 를 주면 기본값(LLM_MODEL·LLM_EFFORT) 대신 쓴다 (bench 비교용).
-    돌려주는 값: {results: [{id, verdict, reason, missing}], cost_usd, tokens_in, tokens_out}
-    """
+async def _run(system: str, schema: str, prompt: str, model: str | None, effort: str | None) -> dict:
+    """`claude -p`(도구 없음)를 한 번 부르고 stdout JSON 을 돌려준다.
+    TIMEOUT 을 넘기거나, 종료 코드가 0이 아니거나, is_error 면 RuntimeError"""
     proc = await asyncio.create_subprocess_exec(
         "claude", "-p", "--model", model or MODEL, "--effort", effort or EFFORT, "--tools", "", "--strict-mcp-config",
-        "--no-session-persistence", "--system-prompt", SYSTEM,
-        "--output-format", "json", "--json-schema", SCHEMA,
+        "--no-session-persistence", "--system-prompt", system,
+        "--output-format", "json", "--json-schema", schema,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
     try:
-        out, err = await asyncio.wait_for(proc.communicate(_prompt(profile_text, services).encode()), TIMEOUT)
+        out, err = await asyncio.wait_for(proc.communicate(prompt.encode()), TIMEOUT)
     except asyncio.TimeoutError:
         proc.kill()
         raise RuntimeError("claude -p 시간 초과")
@@ -88,9 +88,70 @@ async def judge(profile_text: str, services: list[dict], *, model: str | None = 
         # 사용 한도 같은 오류는 stderr 가 아니라 stdout JSON 의 result 에 온다
         msg = data.get("result") or err.decode().strip() or f"claude exit {proc.returncode}"
         raise RuntimeError(str(msg)[:300])
+    return data
+
+
+def _usage(data: dict) -> dict:
     usage = data.get("usage") or {}
-    return {"results": (data.get("structured_output") or {}).get("results", []),
-            "cost_usd": data.get("total_cost_usd") or 0,
+    return {"cost_usd": data.get("total_cost_usd") or 0,
             "tokens_in": sum(usage.get(k) or 0 for k in
                              ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
             "tokens_out": usage.get("output_tokens") or 0}
+
+
+# ── 조건 뽑기: 시스템 프롬프트와 스키마는 extract.json 에서 만든다 ──
+
+def _extract_system() -> str:
+    r = _rules.rules()
+    kinds = []
+    for t, c in r["conditions"].items():
+        fields = " · ".join(f"{f}: {d}" for f, d in c["fields"].items())
+        words = " · ".join(f"{v}({', '.join(w['words'])})" for v, w in c.get("words", {}).items())
+        kinds.append(f"- {t} ({c['label']}): {fields}" + (f"\n    value 값: {words}" if words else ""))
+    rules = "\n".join(f"- {x}" for x in r["llm"]["rules"])
+    return ("너는 한국 공공서비스 글에서 신청 자격 조건을 뽑는 도구다. 자격을 판단하지 말고 조건만 구조로 옮긴다.\n\n"
+            f"규칙:\n{rules}\n\n조건 종류 (type):\n" + "\n".join(kinds))
+
+
+def _extract_schema() -> str:
+    conds = _rules.rules()["conditions"]
+    values = sorted({v for c in conds.values() for v in c.get("words", {})})
+    cond = {"type": "object", "properties": {
+        "type": {"type": "string", "enum": list(conds)}, "value": {"type": "string", "enum": values},
+        "min": {"type": "integer"}, "max": {"type": "integer"}, "max_won": {"type": "integer"},
+        "min_months": {"type": "integer"}, "area": {"type": "string"}}, "required": ["type"]}
+    line = {"type": "object", "properties": {
+        "text": {"type": "string"}, "mode": {"type": "string", "enum": ["any", "all"]},
+        "preferential": {"type": "boolean"}, "open": {"type": "boolean"},
+        "conds": {"type": "array", "items": cond}}, "required": ["text", "mode", "preferential", "open", "conds"]}
+    return json.dumps({"type": "object", "properties": {"services": {"type": "array", "items": {
+        "type": "object", "properties": {"id": {"type": "string"}, "lines": {"type": "array", "items": line}},
+        "required": ["id", "lines"]}}}, "required": ["services"]}, ensure_ascii=False)
+
+
+def extract_version() -> str:
+    """LLM 이 보는 것(시스템 프롬프트 · 스키마 · 모델)의 해시. 이게 바뀌면 저장된 뽑기 결과는 다시 뽑는다"""
+    return hashlib.sha256((_extract_system() + _extract_schema() + MODEL).encode()).hexdigest()[:12]
+
+
+async def extract(services: list[dict], *, model: str | None = None, effort: str | None = None) -> dict:
+    """서비스 묶음의 지원대상 · 선정기준 글에서 조건을 뽑는다 (판정은 안 함).
+    services: [{id, target, criteria}]
+    돌려주는 값: {results: [{id, lines}], cost_usd, tokens_in, tokens_out} — lines 는 다듬기 전 그대로"""
+    prompt = "\n".join(f"- id: {s['id']}\n  지원대상: {s.get('target') or '-'}\n  선정기준: {s.get('criteria') or '-'}"
+                        for s in services)
+    data = await _run(_extract_system(), _extract_schema(), prompt, model, effort)
+    return {"results": (data.get("structured_output") or {}).get("services", []), **_usage(data)}
+
+
+# ── 예전 방식: 바로 판정 ──
+
+async def judge(profile_text: str, services: list[dict], *, model: str | None = None, effort: str | None = None) -> dict:
+    """서비스 묶음 하나를 `claude -p`(Haiku, 도구 없음)로 판단한다 (JUDGE_MODE=ai).
+
+    출력은 SCHEMA(JSON 스키마)로 고정한다. 실패하면 RuntimeError.
+    model·effort 를 주면 기본값(LLM_MODEL·LLM_EFFORT) 대신 쓴다 (bench 비교용).
+    돌려주는 값: {results: [{id, verdict, reason, missing}], cost_usd, tokens_in, tokens_out}
+    """
+    data = await _run(SYSTEM, SCHEMA, _prompt(profile_text, services), model, effort)
+    return {"results": (data.get("structured_output") or {}).get("results", []), **_usage(data)}

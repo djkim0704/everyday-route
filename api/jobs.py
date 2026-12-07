@@ -1,4 +1,4 @@
-"""AI 판단 작업을 백그라운드로 돌리고 id 로 찾는다 (메모리에만, api 를 다시 켜면 사라짐).
+"""판정 작업을 백그라운드로 돌리고 id 로 찾는다 (메모리에만, api 를 다시 켜면 사라짐).
 
 같은 상황(profile)으로 1시간 안에 다시 오면 새로 판단하지 않고 같은 작업을 돌려준다.
 """
@@ -9,9 +9,11 @@ import json
 import time
 import uuid
 
-from api.selectors import Judging, RuleJudging
+from api.selectors import ExtractJudging, Judging, RuleJudging
 
-MODE = os.environ.get("JUDGE_MODE", "rules")   # rules: 룰 판정(AI 없음, 기본) · ai: claude -p 판정
+# llm: LLM 이 조건을 뽑고(저장해 다시 씀) 룰로 판정 (기본) · rules: 정규식 뽑기 + 룰 판정 · ai: AI 가 바로 판정(예전)
+MODE = os.environ.get("JUDGE_MODE", "llm")
+CLASSES = {"llm": ExtractJudging, "rules": RuleJudging, "ai": Judging}
 
 TTL = 60 * 60
 
@@ -38,12 +40,12 @@ def start(profile: dict, base_job: str | None = None) -> tuple[str, Judging]:
     if jid in _jobs and _jobs[jid].status != "failed":
         return jid, _jobs[jid]
     base = _jobs.get(base_job) if base_job else None
-    cls = Judging if MODE == "ai" else RuleJudging
-    job = cls(profile, base=base if base and base.status == "done" else None)
+    job = CLASSES.get(MODE, ExtractJudging)(profile, base=base if base and base.status == "done" else None)
     jid = uuid.uuid4().hex[:12]
     _jobs[jid], _by_key[key] = job, jid
     if isinstance(job, RuleJudging):
         job.run_now()                     # 룰 판정은 바로 끝나서 응답에 결과가 다 들어간다
+    if job.status != "running":           # 저장된 조건만으로 다 판정했으면 돌릴 게 없다
         return jid, job
     task = asyncio.create_task(job.run())
     _tasks.add(task)

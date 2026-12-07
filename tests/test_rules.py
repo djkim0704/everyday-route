@@ -94,8 +94,9 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.v("기초생활수급자", {**ME, "income": "JA0204"})["verdict"], "해당 안 됨")
 
     def test_open_and_preferential(self):
-        self.assertEqual(self.v("광진구에 주민등록을 둔 모든 구민(등록외국인 포함)")["verdict"], "조건이 없음" if False else
-                         J.rules()["settings"]["no_conditions"])
+        self.assertEqual(J.judge(ME, [{"text": "모든 시민", "mode": "any", "open": True, "preferential": False, "conds": []}])["verdict"],
+                         J.rules()["settings"]["open_only"])
+        self.assertEqual(J.judge(ME, [])["verdict"], J.rules()["settings"]["no_conditions"])
         r = J.judge(ME, line("만 19세~39세 청년") + line("장애인 우선 선정"))
         self.assertEqual(r["verdict"], "해당")
         self.assertEqual(r["perks"], ["장애인 우선 선정"])

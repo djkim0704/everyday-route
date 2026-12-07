@@ -4,7 +4,10 @@
   python api/scripts/bench.py --save-baseline            지금 설정으로 돌려 기준 결과(bench/baseline.json)로 저장
   python api/scripts/bench.py --chunk 30 --label c30      설정을 바꿔 돌리고 기준과 비교
   python api/scripts/bench.py --cases songpa-33-pregnant  예시 일부만
-  python api/scripts/bench.py --mode rules --label r1       룰 판정을 AI 기준과 비교 (AI 안 부름, 몇 초)
+  python api/scripts/bench.py --label x                    LLM 뽑기 + 룰 판정 (저장된 조건은 다시 씀)
+  python api/scripts/bench.py --cache refresh --label x    저장된 것을 안 읽고 새로 뽑기 (시간 · 비용 재기)
+  python api/scripts/bench.py --mode rules --label r1       정규식 뽑기 + 룰 판정 (AI 안 부름, 몇 초)
+  python api/scripts/bench.py --mode ai --label a1          예전 AI 바로 판정
 
 설정: --first(첫 묶음 크기) --chunk(묶음 크기) --parallel(동시 실행 수) --model --effort. 안 주면 api 기본값.
 예시는 하나씩 차례로 돌린다 (동시에 돌리면 서로 시간에 끼어들어서).
@@ -32,7 +35,7 @@ def _config(args) -> dict:
     """이번 실행의 설정 (안 준 값은 api 기본값으로 채워 기록)"""
     if args.mode == "rules":
         return {"mode": "rules"}
-    return {"mode": "ai", "first": selectors.FIRST_CHUNK if args.first is None else args.first,
+    return {"mode": args.mode, "cache": args.cache, "first": selectors.FIRST_CHUNK if args.first is None else args.first,
             "chunk": args.chunk or selectors.JUDGE_CHUNK, "parallel": args.parallel or selectors.JUDGE_PARALLEL,
             "model": args.model or ai.MODEL, "effort": args.effort or ai.EFFORT}
 
@@ -41,12 +44,15 @@ async def run_case(case: dict, cfg: dict) -> dict:
     """예시 하나를 판단하고 측정 값과 판정(id → [판정, 이유])을 돌려준다"""
     if cfg["mode"] == "rules":
         job = selectors.RuleJudging(case["profile"])
+    elif cfg["mode"] == "llm":
+        job = selectors.ExtractJudging(case["profile"], cache_mode=cfg["cache"], first=cfg["first"], size=cfg["chunk"],
+                                       parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
     else:
         job = selectors.Judging(case["profile"], first=cfg["first"], size=cfg["chunk"],
                                 parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
     await job.run()
     v = job.view()
-    metrics = {k: v[k] for k in ("status", "searched", "llm_calls", "failed_calls", "retries", "omitted",
+    metrics = {k: v.get(k) for k in ("status", "cache_hits", "fallback", "searched", "llm_calls", "failed_calls", "retries", "omitted",
                                  "first_seconds", "seconds",
                                  "cost_usd", "tokens_in", "tokens_out", "counts")}
     return {"id": case["id"], "label": case["label"], **metrics, "errors": job.errors,
@@ -89,6 +95,9 @@ def report(results: list[dict], base: dict | None) -> None:
     print(f"{'합계':<32} {'':>4} {'':>5} {'':>7} {total('seconds'):>5}s ${total('cost_usd'):<7} "
           f"{total('tokens_in'):>8} {total('tokens_out'):>8}")
     for r in results:
+        if r.get("cache_hits") is not None:
+            print(f"  · {r['id']} 저장된 조건 {r['cache_hits']}개 · 새로 뽑음 {r['searched'] - r['cache_hits'] - (r.get('fallback') or 0)}개"
+                  + (f" · 글자 규칙으로 대신 {r['fallback']}개" if r.get("fallback") else ""))
         if r.get("retries"):
             print(f"  · {r['id']} AI 가 서비스를 빠뜨려 다시 물음 {r['retries']}번, 끝내 못 받음 {r.get('omitted', 0)}개")
         for e in r["errors"][:3]:
@@ -116,7 +125,10 @@ def report(results: list[dict], base: dict | None) -> None:
 async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cases", help="돌릴 예시 id (쉼표로), 안 주면 전부")
-    p.add_argument("--mode", choices=["ai", "rules"], default="ai", help="ai: claude -p 판정 · rules: 룰 판정 (AI 안 부름, 바로 끝남)")
+    p.add_argument("--mode", choices=["llm", "rules", "ai"], default="llm",
+                   help="llm: LLM 조건 뽑기 + 룰 판정(기본) · rules: 정규식 뽑기 + 룰 판정 (AI 안 부름) · ai: AI 가 바로 판정(예전)")
+    p.add_argument("--cache", choices=["use", "refresh"], default="use",
+                   help="llm 모드: use 저장된 조건을 씀 · refresh 저장된 것을 안 읽고 새로 뽑아 덮어씀 (뽑기 시간 · 비용을 잴 때)")
     p.add_argument("--first", type=int)
     p.add_argument("--chunk", type=int)
     p.add_argument("--parallel", type=int)

@@ -3,7 +3,9 @@
 main.py 의 주소는 여기 함수만 부른다. 이름은 <대상>_<동작> (HackSoft Django Styleguide).
   filter_list()                         화면에서 고를 수 있는 항목
   benefit_search(*, profile)            조건 코드로 거른 목록
-  Judging(profile)                      거른 뒤 AI 판단 (묶음마다 결과가 쌓임, api/jobs.py 가 돌림)
+  ExtractJudging(profile)               거른 뒤 조건 뽑기(저장된 것 + LLM) → 룰 판정 (기본, api/jobs.py 가 돌림)
+  RuleJudging(profile)                  정규식 뽑기 → 룰 판정 (AI 없음)
+  Judging(profile)                      예전 방식: AI 가 바로 판정
   benefit_get(*, benefit_id)            상세 (없으면 None)
 
 profile: {district, age, sex('M'|'F'|None), income(JA02xx|None), codes[list]}
@@ -13,7 +15,7 @@ import asyncio
 import os
 import time
 
-from api import ai, extract, judge, store
+from api import ai, cache, extract, judge, store
 
 
 class BadProfile(ValueError):
@@ -365,11 +367,108 @@ class RuleJudging(Judging):
     def run_now(self) -> None:
         """바로 판정한다 (AI 를 안 불러서 기다릴 게 없음)"""
         for s in self.rows:
-            v = judge.judge(self.profile, store.extracted.get(s["서비스ID"]) or extract.extract(s))
+            v = judge.judge(self.profile, extract.extract(s))
             self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
                                            "missing": v["missing"], "perks": v["perks"]}
         self.first_at = self.finished_at = time.monotonic()
         self.status = "done"
+
+
+class ExtractJudging(Judging):
+    """기본 흐름: 조건 뽑기는 LLM, 판정은 룰 (api/judge.py).
+
+    1. 거른 서비스마다 글 해시로 저장소(api/cache.py)를 찾는다 → 있으면 바로 판정
+    2. 없는 것만(글이 같은 것은 하나로) 묶음으로 ai.extract 에 보내고, 받은 조건을 다듬어(extract.normalize)
+       저장한 뒤 판정한다. 묶음 순서 · 동시 실행 · 빠뜨린 것 다시 묻기는 Judging 과 같다
+    3. 끝내 못 뽑은 것은 정규식 뽑기(extract.extract)로 판정하고 저장하지 않는다 (fallback)
+    판정이 룰이라 추가 질문에 답하면 저장된 조건으로 전부 바로 다시 판정한다.
+    cache_mode: use(기본) · refresh(저장된 것을 안 읽고 새로 뽑아 덮어씀, bench 용)
+    """
+
+    def __init__(self, profile: dict, *, base: "Judging | None" = None, cache_mode: str = "use", **kw):
+        super().__init__(profile, **kw)
+        self.rechecked = len(self.rows) if base is not None else None
+        self.version = ai.extract_version()
+        self.cache_hits = self.fallback = 0
+        keys = {s["서비스ID"]: cache.key(s, self.version) for s in self.rows}
+        found = cache.get_many(set(keys.values())) if cache_mode == "use" else {}
+        self.waiting: dict[str, list[dict]] = {}      # 해시 → 그 글을 쓰는 서비스들 (뽑기를 기다림)
+        for s in self.rows:
+            k = keys[s["서비스ID"]]
+            if k in found:
+                self._judge(s, found[k])
+                self.cache_hits += 1
+            else:
+                self.waiting.setdefault(k, []).append(s)
+        self.keys = keys
+        todo = [group[0] for group in self.waiting.values()]
+        self.chunks = _split(todo, FIRST_CHUNK if kw.get("first") is None else kw["first"], kw.get("size") or JUDGE_CHUNK)
+        if not self.chunks:
+            self.first_at = self.finished_at = time.monotonic()
+            self.status = "done"
+
+    def _judge(self, s: dict, lines: list) -> None:
+        v = judge.judge(self.profile, lines)
+        self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
+                                       "missing": v["missing"], "perks": v["perks"]}
+
+    async def run(self) -> None:
+        """저장소에 없던 글만 뽑는다. 끝나면 status done (묶음이 전부 실패하면 failed, 그래도 정규식 판정은 채움)"""
+        if self.status == "done":
+            return
+        sem = asyncio.Semaphore(self.parallel)
+
+        async def ask(chunk) -> None:
+            out = await ai.extract([{"id": s["서비스ID"], "target": s.get("지원대상"), "criteria": s.get("선정기준")}
+                                    for s in chunk], model=self.model, effort=self.effort)
+            self.cost += out["cost_usd"]
+            self.tokens_in += out["tokens_in"]
+            self.tokens_out += out["tokens_out"]
+            by_id = {s["서비스ID"]: s for s in chunk}
+            for r in out["results"]:
+                s = by_id.get(r.get("id"))
+                if s is None or s["서비스ID"] in self.verdicts:
+                    continue
+                lines = extract.normalize(r.get("lines"))
+                k = self.keys[s["서비스ID"]]
+                cache.put(k, s["서비스ID"], self.version, lines)
+                for same in self.waiting.get(k, [s]):
+                    self._judge(same, lines)
+
+        async def one(chunk):
+            async with sem:
+                try:
+                    await ask(chunk)
+                except Exception as e:  # noqa: BLE001 — 묶음 하나가 실패해도 나머지는 계속
+                    self.errors.append(str(e))
+                else:
+                    missing = [s for s in chunk if s["서비스ID"] not in self.verdicts]
+                    if missing:
+                        self.retries += 1
+                        try:
+                            await ask(missing)
+                        except Exception as e:  # noqa: BLE001
+                            self.retry_errors.append(str(e))
+                        self.omitted += sum(1 for s in missing if s["서비스ID"] not in self.verdicts)
+                for s in chunk:
+                    if s["서비스ID"] not in self.verdicts:          # 끝내 못 뽑음 → 정규식으로
+                        lines = extract.extract(s)
+                        for same in self.waiting.get(self.keys[s["서비스ID"]], [s]):
+                            self._judge(same, lines)
+                            self.fallback += 1
+                self.done_calls += 1
+                if self.first_at is None:
+                    self.first_at = time.monotonic()
+
+        await asyncio.gather(*(one(c) for c in self.chunks))
+        self.finished_at = time.monotonic()
+        self.status = "failed" if len(self.errors) == len(self.chunks) else "done"
+
+    def view(self) -> dict:
+        v = super().view()
+        v.update(mode="llm", cache_hits=self.cache_hits, fallback=self.fallback,
+                 error=f"조건 뽑기에 실패해 글자 규칙으로만 판정했어요: {self.errors[0]}" if self.status == "failed" else None)
+        return v
 
 
 def benefit_get(*, benefit_id: str) -> dict | None:

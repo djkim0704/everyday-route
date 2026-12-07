@@ -125,3 +125,34 @@ def extract(service: dict) -> list[dict]:
         lines.append({"text": line, "mode": "all" if is_and else "any", "open": is_open(line),
                       "preferential": any(w in line for w in r["preferential"]["words"]), "conds": conds})
     return lines
+
+
+def normalize(lines: list) -> list[dict]:
+    """LLM 이 뽑은 줄을 extract() 와 같은 모양으로 다듬는다. extract.json 에 없는 종류 · 값 · 필드는 버리고,
+    필드가 하나도 안 남은 조건도 버린다 (그 줄은 conds 가 비면 판정에서 '기타')"""
+    conds_rules = rules()["conditions"]
+    out = []
+    for line in lines if isinstance(lines, list) else []:
+        if not isinstance(line, dict):
+            continue
+        conds = []
+        for c in line.get("conds") or []:
+            spec = conds_rules.get(c.get("type")) if isinstance(c, dict) else None
+            if not spec:
+                continue
+            kept = {"type": c["type"]}
+            for f in spec["fields"]:
+                v = c.get(f)
+                if f == "value":
+                    if v in spec.get("words", {}):
+                        kept[f] = v
+                elif f == "area":
+                    if isinstance(v, str) and v.strip():
+                        kept[f] = v.strip()
+                elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                    kept[f] = int(v)
+            if len(kept) > 1 and kept not in conds:
+                conds.append(kept)
+        out.append({"text": str(line.get("text") or "")[:80], "mode": "all" if line.get("mode") == "all" else "any",
+                    "open": bool(line.get("open")), "preferential": bool(line.get("preferential")), "conds": conds})
+    return out

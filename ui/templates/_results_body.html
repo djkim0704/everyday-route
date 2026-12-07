@@ -2,13 +2,14 @@
 <div id="body" data-job="{{ data.job_id }}" data-running="{{ running|yesno:'1,' }}">
 <div class="bench">
   <div class="bench-row">
-    <b>{% if running %}AI 판단 중{% elif data.status == 'failed' %}AI 판단 실패{% else %}판단 끝{% endif %}</b>
+    <b>{% if running %}{% if data.mode == 'llm' %}조건 뽑는 중{% else %}AI 판단 중{% endif %}{% elif data.status == 'failed' %}AI 실패{% else %}판단 끝{% endif %}</b>
     <span>{{ data.judged }} / {{ data.searched }}개</span>
   </div>
   <div class="bar"><i style="width: {{ progress }}%"></i></div>
   <div class="bench-grid">
     <span>첫 결과 <b>{% if data.first_seconds is not None %}{{ data.first_seconds }}초{% else %}-{% endif %}</b></span>
     <span>{% if running %}경과{% else %}전체{% endif %} <b>{{ data.seconds }}초</b></span>
+    {% if data.mode == 'llm' %}<span>저장된 조건 <b>{{ data.cache_hits }}</b>{% if data.fallback %} (글자 규칙 {{ data.fallback }}){% endif %}</span>{% endif %}
     <span>AI 호출 <b>{{ data.done_calls }}/{{ data.llm_calls }}</b>{% if data.failed_calls %} (실패 {{ data.failed_calls }}){% endif %}</span>
     <span>다시 물음 <b>{{ data.retries }}</b>{% if data.omitted %} (못 받음 {{ data.omitted }}){% endif %}</span>
     <span>비용 <b>${{ data.cost_usd }}</b></span>
@@ -78,6 +79,6 @@
 {% endfor %}
 
 {% if running %}<div class="more"><div class="spinner sm"></div>{{ data.searched }}개 중 {{ data.judged }}개 확인함 · 결과가 생기는 대로 붙어요</div>{% endif %}
-<div class="note">조건으로 거른 {{ data.searched }}개를 {% if data.mode == "rules" %}지원대상·선정기준 글에서 뽑은 조건(나이 · 소득 · 가구 등)과 맞춰 판정했어요{% else %}AI(Haiku)가 지원대상·선정기준 글을 읽고 다시 판단했어요{% endif %}. 해당 안 됨 {{ count_no }}개는 뺐어요. 최종 대상 여부는 담당 기관에서 결정해요.</div>
+<div class="note">조건으로 거른 {{ data.searched }}개를 {% if data.mode == "llm" %}AI(Haiku)가 지원대상·선정기준 글에서 뽑은 조건(나이 · 소득 · 가구 등)을 정해진 규칙으로 판정했어요{% elif data.mode == "rules" %}지원대상·선정기준 글에서 뽑은 조건(나이 · 소득 · 가구 등)과 맞춰 판정했어요{% else %}AI(Haiku)가 지원대상·선정기준 글을 읽고 다시 판단했어요{% endif %}. 해당 안 됨 {{ count_no }}개는 뺐어요. 최종 대상 여부는 담당 기관에서 결정해요.</div>
 {% endif %}
 </div>

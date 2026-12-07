@@ -112,13 +112,15 @@ def judge(me: dict, lines: list[dict]) -> dict:
     """서비스 하나 판정 → {verdict, reason, missing, perks}"""
     s = rules()["settings"]
     perks, failed, unknown_q, unknown_other, met, other_lines, any_cond = [], [], [], 0, [], 0, False
+    open_lines = 0
     for line in lines:
         if line["preferential"] and s["preferential"] == "ignore":
             if line["conds"]:
                 perks.append(line["text"])
             continue
         if line.get("open"):
-            continue                      # 누구나 대상인 줄
+            open_lines += 1               # 누구나 대상인 줄
+            continue
         if not line["conds"]:
             other_lines += 1
             continue
@@ -140,6 +142,8 @@ def judge(me: dict, lines: list[dict]) -> dict:
         reason = (f"{' · '.join(missing)}을(를) 알면 판단할 수 있어요." if missing
                   else "조건 일부가 글로만 적혀 있어 직접 확인이 필요해요.")
         return {"verdict": "확인 필요", "reason": reason, "missing": missing, "perks": perks}
+    if not any_cond and open_lines and not other_lines:
+        return {"verdict": s["open_only"], "reason": "누구나 신청할 수 있어요.", "missing": [], "perks": perks}
     if not any_cond:
         return {"verdict": s["no_conditions"], "reason": "조건이 글로만 적혀 있어 직접 확인이 필요해요.",
                 "missing": [], "perks": perks}
