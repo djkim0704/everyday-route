@@ -403,6 +403,8 @@ class ExtractJudging(Judging):
         self.keys = keys
         todo = [group[0] for group in self.waiting.values()]
         self.chunks = _split(todo, FIRST_CHUNK if kw.get("first") is None else kw["first"], kw.get("size") or JUDGE_CHUNK)
+        if self.cache_hits:
+            self.first_at = time.monotonic()           # 저장된 조건으로 판정한 결과는 바로 보인다
         if not self.chunks:
             self.first_at = self.finished_at = time.monotonic()
             self.status = "done"
