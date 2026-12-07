@@ -13,7 +13,7 @@ import asyncio
 import os
 import time
 
-from api import ai, store
+from api import ai, extract, judge, store
 
 
 class BadProfile(ValueError):
@@ -52,6 +52,8 @@ QUESTIONS = {
              "options": {"none": "일 안 함", "job": "직장 (4대 보험)", "free": "프리랜서 · 아르바이트", "biz": "자영업"}},
     "health": {"label": "건강·장애", "ask": "건강 상태는요?",
                "options": {"none": "특별히 없음", "disabled": "장애 등록", "chronic": "오래 치료 중인 병"}},
+    "assistance": {"label": "수급·차상위", "ask": "기초생활수급이나 차상위 대상인가요?",
+                   "options": {"basic": "기초생활수급", "near": "차상위", "none": "아니요"}},
     "family": {"label": "가족 관계", "ask": "가족은요?",
                "options": {"single": "미혼", "married": "기혼 (자녀 없음)", "kids": "자녀 있음", "single_parent": "한부모"}},
 }
@@ -334,6 +336,7 @@ class Judging:
         items.sort(key=lambda i: (VERDICT_ORDER[i["verdict"]], not i["is_local"]))
         now = self.finished_at or time.monotonic()
         return {
+            "mode": "rules" if isinstance(self, RuleJudging) else "ai",
             "questions": self.questions() if self.status == "done" else [], "rechecked": self.rechecked,
             "status": self.status,
             "error": f"AI 판단에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
@@ -344,6 +347,29 @@ class Judging:
             "seconds": round(now - self.started, 1),
             "cost_usd": round(self.cost, 4), "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
         }
+
+
+class RuleJudging(Judging):
+    """룰 판정 (AI 없이): 서비스마다 api/rules/extract.json 으로 조건을 뽑고 judge.json 으로 판정한다.
+    Judging 과 화면 · api 가 같게 보도록 view() 는 그대로 쓰고, 호출 수 · 비용은 0, 바로 끝난다.
+    같은 입력이면 늘 같은 결과라 추가 질문에 답하면 전부 다시 판정한다 (base 는 쓰지 않음)."""
+
+    def __init__(self, profile: dict, *, base: "Judging | None" = None, **_):
+        super().__init__(profile, first=0)
+        self.rechecked = len(self.rows) if base is not None else None
+        self.chunks = []
+
+    async def run(self) -> None:
+        self.run_now()
+
+    def run_now(self) -> None:
+        """바로 판정한다 (AI 를 안 불러서 기다릴 게 없음)"""
+        for s in self.rows:
+            v = judge.judge(self.profile, store.extracted.get(s["서비스ID"]) or extract.extract(s))
+            self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
+                                           "missing": v["missing"], "perks": v["perks"]}
+        self.first_at = self.finished_at = time.monotonic()
+        self.status = "done"
 
 
 def benefit_get(*, benefit_id: str) -> dict | None:

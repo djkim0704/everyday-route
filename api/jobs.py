@@ -4,11 +4,14 @@
 """
 import asyncio
 import hashlib
+import os
 import json
 import time
 import uuid
 
-from api.selectors import Judging
+from api.selectors import Judging, RuleJudging
+
+MODE = os.environ.get("JUDGE_MODE", "rules")   # rules: 룰 판정(AI 없음, 기본) · ai: claude -p 판정
 
 TTL = 60 * 60
 
@@ -35,9 +38,13 @@ def start(profile: dict, base_job: str | None = None) -> tuple[str, Judging]:
     if jid in _jobs and _jobs[jid].status != "failed":
         return jid, _jobs[jid]
     base = _jobs.get(base_job) if base_job else None
-    job = Judging(profile, base=base if base and base.status == "done" else None)
+    cls = Judging if MODE == "ai" else RuleJudging
+    job = cls(profile, base=base if base and base.status == "done" else None)
     jid = uuid.uuid4().hex[:12]
     _jobs[jid], _by_key[key] = job, jid
+    if isinstance(job, RuleJudging):
+        job.run_now()                     # 룰 판정은 바로 끝나서 응답에 결과가 다 들어간다
+        return jid, job
     task = asyncio.create_task(job.run())
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)

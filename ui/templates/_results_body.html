@@ -78,6 +78,6 @@
 {% endfor %}
 
 {% if running %}<div class="more"><div class="spinner sm"></div>{{ data.searched }}개 중 {{ data.judged }}개 확인함 · 결과가 생기는 대로 붙어요</div>{% endif %}
-<div class="note">조건으로 거른 {{ data.searched }}개를 AI(Haiku)가 지원대상·선정기준 글을 읽고 다시 판단해요. 해당 안 됨 {{ count_no }}개는 뺐어요. 최종 대상 여부는 담당 기관에서 결정해요.</div>
+<div class="note">조건으로 거른 {{ data.searched }}개를 {% if data.mode == "rules" %}지원대상·선정기준 글에서 뽑은 조건(나이 · 소득 · 가구 등)과 맞춰 판정했어요{% else %}AI(Haiku)가 지원대상·선정기준 글을 읽고 다시 판단했어요{% endif %}. 해당 안 됨 {{ count_no }}개는 뺐어요. 최종 대상 여부는 담당 기관에서 결정해요.</div>
 {% endif %}
 </div>
