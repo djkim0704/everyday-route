@@ -2,7 +2,7 @@
 
 extract(service) → 줄 목록. 줄 하나 = '그리고' 하나:
   {"text": 줄 글, "mode": "any" | "all", "preferential": bool, "conds": [{"type", "value" 또는 min·max 등}]}
-  - mode any: 줄 안 조건 중 하나만 맞으면 됨 (기본, 목록 나열), all: and_words 가 있을 때
+  - mode any: 줄 안 조건 중 하나만 맞으면 됨 (나열 표시 or_marks 가 있을 때), all: and_words 가 있거나 나열 표시가 없을 때
   - open: 줄에 '누구나' 류 말이 있으면 True (그 줄은 누구나 대상)
   - conds 가 빈 줄은 룰로 못 바꾼 글 (판정에서 '기타')
 """
@@ -119,7 +119,9 @@ def extract(service: dict) -> list[dict]:
             continue
         seen.add(line)
         conds = extract_line(line)
-        is_and = any(w in line for w in r["split"]["and_words"]) and len({c["type"] for c in conds}) > 1
+        many = len({c["type"] for c in conds}) > 1
+        is_and = many and (any(w in line for w in r["split"]["and_words"])
+                           or not any(m in line for m in r["split"]["or_marks"]))
         lines.append({"text": line, "mode": "all" if is_and else "any", "open": is_open(line),
                       "preferential": any(w in line for w in r["preferential"]["words"]), "conds": conds})
     return lines
