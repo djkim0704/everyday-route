@@ -1,0 +1,104 @@
+"""서비스 글에서 조건 뽑기. 룰은 api/rules/extract.json 하나 (코드는 룰대로만 뽑는다).
+
+extract(service) → 줄 목록. 줄 하나 = '그리고' 하나:
+  {"text": 줄 글, "mode": "any" | "all", "preferential": bool, "conds": [{"type", "value" 또는 min·max 등}]}
+  - mode any: 줄 안 조건 중 하나만 맞으면 됨 (or_words 가 있거나 조건 종류가 하나뿐)
+  - conds 가 빈 줄은 룰로 못 바꾼 글 (판정에서 '기타')
+"""
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+RULES_PATH = Path(__file__).resolve().parent / "rules" / "extract.json"
+MIN_LINE = 6   # 이보다 짧은 줄("지원대상 :" 같은 머리말)은 버린다
+
+
+@lru_cache(maxsize=1)
+def rules() -> dict:
+    """extract.json 을 읽고 정규식을 미리 컴파일해 둔다"""
+    r = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+    for c in r["conditions"].values():
+        for p in c.get("patterns", []):
+            p["_re"] = re.compile(p["re"])
+    marks = sorted(r["split"]["line_marks"], key=len, reverse=True)
+    r["_split"] = re.compile("|".join(re.escape(m) for m in marks))
+    return r
+
+
+def _won(text: str) -> int:
+    """'1억 3천만원' · '8,000만 원' · '5천만' → 원"""
+    t = text.replace(",", "").replace(" ", "").replace("원", "")
+    total, m = 0, re.match(r"(?:(\d+(?:\.\d+)?)억)?(?:(\d+)천)?(?:(\d+)백)?(\d+)?만?$", t)
+    if not m:
+        return 0
+    eok, cheon, baek, man = m.groups()
+    if eok:
+        total += float(eok) * 100_000_000
+    if cheon:
+        total += int(cheon) * 10_000_000
+    if baek:
+        total += int(baek) * 1_000_000
+    if man:
+        total += int(man) * (10_000 if t.endswith("만") or cheon or eok else 1)
+    return int(total)
+
+
+def _months(text: str) -> int:
+    """'6개월' → 6, '1년' → 12"""
+    n = int(re.match(r"\d+", text).group())
+    return n * 12 if "년" in text else n
+
+
+def _value(name: str, raw) -> int | str:
+    """이름 끝으로 값 모양을 정한다: *_won 원, *_months 개월, min·max 숫자, 그 밖에는 글 그대로"""
+    if not isinstance(raw, str):
+        return raw
+    if name.endswith("_won"):
+        return _won(raw)
+    if name.endswith("_months"):
+        return _months(raw)
+    if name in ("min", "max"):
+        return int(raw)
+    return raw
+
+
+def extract_line(line: str) -> list[dict]:
+    """줄 하나에서 룰에 걸리는 조건을 모두 뽑는다 (같은 조건은 한 번만)"""
+    found: list[dict] = []
+    for ctype, c in rules()["conditions"].items():
+        for p in c.get("patterns", []):
+            for m in p["_re"].finditer(line):
+                v = {k: _value(k, x) for k, x in m.groupdict().items() if x}
+                v.update(p.get("set", {}))
+                for k, d in p.get("adjust", {}).items():
+                    if k in v:
+                        v[k] += d
+                found.append({"type": ctype, **v})
+        for value, w in c.get("words", {}).items():
+            if any(word in line for word in w["words"]):
+                found.append({"type": ctype, "value": value})
+    seen, out = set(), []
+    for f in found:
+        key = json.dumps(f, sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            out.append(f)
+    return out
+
+
+def extract(service: dict) -> list[dict]:
+    """서비스 하나의 조건 줄 목록 (같은 글의 줄은 한 번만)"""
+    r = rules()
+    text = "\n".join(service.get(f) or "" for f in r["source_fields"])
+    lines, seen = [], set()
+    for raw in r["_split"].split(text):
+        line = " ".join(raw.split()).strip(" .:")
+        if len(line) < MIN_LINE or line in seen:
+            continue
+        seen.add(line)
+        conds = extract_line(line)
+        is_or = any(w in line for w in r["split"]["or_words"]) or len({c["type"] for c in conds}) <= 1
+        lines.append({"text": line, "mode": "any" if is_or else "all",
+                      "preferential": any(w in line for w in r["preferential"]["words"]), "conds": conds})
+    return lines

@@ -1,0 +1,128 @@
+{
+  "_설명": "서비스 글에서 조건을 뽑는 룰. 코드(api/extract.py)는 이 파일대로만 뽑는다. 룰을 더하면 examples 도 같이 적는다 (테스트가 examples 를 그대로 검사).",
+  "version": 1,
+  "source_fields": ["지원대상", "선정기준"],
+  "split": {
+    "_설명": "글을 줄로 나눈다. 한 줄 = '그리고' 하나. 한 줄에 or_words 가 있거나 조건 종류가 하나뿐이면 그 줄의 조건들은 '또는'",
+    "line_marks": ["\n", "○", "◦", "□", "■", "▶", "- ", "※", "①", "②", "③", "④", "⑤", "⑥", "1)", "2)", "3)", "4)", "가.", "나.", "다."],
+    "or_words": ["또는", "이거나", "혹은", "중 어느 하나", "중 하나", "중 1"]
+  },
+  "preferential": {
+    "_설명": "이 말이 있는 줄의 조건은 필수가 아니라 우대로만 본다",
+    "words": ["우선", "우대", "가점", "가산점"]
+  },
+  "conditions": {
+    "age": {
+      "label": "나이",
+      "patterns": [
+        {"re": "만\\s?(?P<min>\\d{1,3})\\s?세?\\s?[~∼〜\\-]\\s?(?:만\\s?)?(?P<max>\\d{1,3})\\s?세",
+         "examples": [{"text": "만 19세~39세 청년", "expect": {"min": 19, "max": 39}}]},
+        {"re": "(?P<min>\\d{1,3})\\s?세\\s?[~∼〜\\-]\\s?(?P<max>\\d{1,3})\\s?세",
+         "examples": [{"text": "어린이(6세~16세)", "expect": {"min": 6, "max": 16}}]},
+        {"re": "(?P<min>\\d{1,3})\\s?세\\s?(?:이상|부터)",
+         "examples": [{"text": "만 65세 이상 어르신", "expect": {"min": 65}}]},
+        {"re": "(?P<min>\\d{1,3})\\s?세\\s?초과", "adjust": {"min": 1},
+         "examples": [{"text": "18세 초과", "expect": {"min": 19}}]},
+        {"re": "(?P<max>\\d{1,3})\\s?세\\s?(?:이하|까지)",
+         "examples": [{"text": "만 34세 이하", "expect": {"max": 34}}]},
+        {"re": "(?P<max>\\d{1,3})\\s?세\\s?미만", "adjust": {"max": -1},
+         "examples": [{"text": "만 18세 미만 아동", "expect": {"max": 17}}]}
+      ],
+      "words": {
+        "youth": {"words": ["청년"], "examples": ["서울 거주 청년"]},
+        "senior": {"words": ["어르신", "노인"], "examples": ["홀몸 어르신"]},
+        "child": {"words": ["아동", "영유아", "어린이"], "examples": ["취약계층 아동"]}
+      }
+    },
+    "income": {
+      "label": "소득",
+      "patterns": [
+        {"re": "중위\\s?소득\\s?(?:의\\s?)?(?P<max>\\d{2,3})\\s?%",
+         "examples": [{"text": "기준 중위소득 150% 이하", "expect": {"max": 150}}]},
+        {"re": "중위\\s?소득\\s?(?:의\\s?)?2분의\\s?1", "set": {"max": 50},
+         "examples": [{"text": "중위소득 2분의 1 이하", "expect": {"max": 50}}]}
+      ]
+    },
+    "assistance": {
+      "label": "수급·차상위",
+      "words": {
+        "basic": {"words": ["기초생활수급", "생계급여", "의료급여", "주거급여", "수급자"], "examples": ["국민기초생활보장 수급자"]},
+        "near": {"words": ["차상위"], "examples": ["차상위계층"]}
+      }
+    },
+    "disability": {"label": "장애", "words": {"disabled": {"words": ["장애"], "examples": ["등록 장애인"]}}},
+    "household": {
+      "label": "가구",
+      "words": {
+        "single": {"words": ["1인 가구", "1인가구", "홀몸", "독거"], "examples": ["1인 가구"]},
+        "single_parent": {"words": ["한부모", "조손"], "examples": ["한부모가족"]},
+        "many_kids": {"words": ["다자녀"], "examples": ["다자녀 가정"]},
+        "multicultural": {"words": ["다문화"], "examples": ["다문화가족"]}
+      }
+    },
+    "pregnancy": {
+      "label": "임신·출산",
+      "words": {
+        "pregnant": {"words": ["임산부", "임신"], "examples": ["임신 중인 여성"]},
+        "birth": {"words": ["출산", "출생아", "입양"], "examples": ["출산 가정"]},
+        "infertile": {"words": ["난임", "예비부모"], "examples": ["난임 부부"]}
+      }
+    },
+    "student": {"label": "학생", "words": {"student": {"words": ["대학생", "대학원생", "재학생", "재학 중"], "examples": ["대학 재학생"]}}},
+    "job": {
+      "label": "고용",
+      "words": {
+        "jobseeker": {"words": ["구직", "미취업", "실업"], "examples": ["미취업 청년"]},
+        "worker": {"words": ["재직", "근로자", "직장인", "근속"], "examples": ["중소기업 재직자"]}
+      }
+    },
+    "group": {
+      "label": "특정 집단",
+      "words": {
+        "veteran": {"words": ["국가유공자", "보훈대상", "유공자"], "examples": ["국가유공자 및 유족"]},
+        "soldier": {"words": ["군인", "전역", "장병"], "examples": ["전역예정 장병"]},
+        "artist": {"words": ["예술인"], "examples": ["예술인"]},
+        "victim": {"words": ["피해자"], "examples": ["가정폭력 피해자"]},
+        "defector": {"words": ["북한이탈"], "examples": ["북한이탈주민"]},
+        "foreigner": {"words": ["외국인", "이민자", "난민"], "examples": ["결혼이민자"]},
+        "farmer": {"words": ["농업인", "어업인", "농어업", "임업인", "임산물", "산촌"], "examples": ["농업인"]},
+        "business": {"words": ["사업자", "소상공인", "자영업", "기업"], "examples": ["소상공인"]},
+        "homeless": {"words": ["노숙"], "examples": ["노숙인"]},
+        "special_worker": {"words": ["건설근로자", "교직원", "공무원", "택시", "화물"], "examples": ["건설근로자"]}
+      }
+    },
+    "housing": {
+      "label": "주거 형태",
+      "words": {
+        "no_house": {"words": ["무주택"], "examples": ["무주택 세대주"]},
+        "monthly": {"words": ["월세"], "examples": ["월세 거주"]},
+        "jeonse": {"words": ["전세"], "examples": ["전세 보증금"]},
+        "rent": {"words": ["임차", "임대주택"], "examples": ["임차인"]}
+      }
+    },
+    "assets": {
+      "label": "재산",
+      "patterns": [
+        {"re": "(?:재산|자산)[^.\\n]{0,20}?(?P<max_won>\\d[\\d,\\.]*\\s?(?:억\\s?\\d*\\s?천?만?|천만|백만|만)\\s?원?)\\s?(?:이하|이내|미만)",
+         "examples": [{"text": "일반재산 1억 3천만원 이하", "expect": {"max_won": 130000000}}]}
+      ]
+    },
+    "residence": {
+      "label": "거주 기간",
+      "patterns": [
+        {"re": "(?P<min_months>\\d+\\s?(?:개월|년))\\s?이상\\s?(?:계속\\s?)?(?:거주|주민등록)",
+         "examples": [{"text": "6개월 이상 계속 거주", "expect": {"min_months": 6}}, {"text": "1년 이상 거주", "expect": {"min_months": 12}}]}
+      ]
+    },
+    "region": {
+      "label": "거주지",
+      "patterns": [
+        {"re": "(?P<area>[가-힣]+(?:특별시|광역시|도|시|군|구))\\s?(?:에\\s?)?(?:거주|주소|주민등록)",
+         "examples": [{"text": "광진구에 거주하는 주민", "expect": {"area": "광진구"}}]},
+        {"re": "(?P<area>\\d+개\\s?(?:시[･·]?군|읍[･·]면[･·]동))",
+         "examples": [{"text": "32개 시･군 108개 읍·면·동에 거주", "expect": {"area": "32개 시･군"}}]}
+      ],
+      "words": {"facility_near": {"words": ["주변지역", "주변 지역", "반경"], "examples": ["발전소 주변지역"]}}
+    }
+  }
+}
