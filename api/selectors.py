@@ -57,6 +57,7 @@ QUESTIONS = {
 }
 QUESTION_BY_LABEL = {q["label"]: k for k, q in QUESTIONS.items()}
 MAX_QUESTIONS = 3
+MIN_QUESTION_COUNT = 5   # 이 정보로 갈리는 서비스가 이보다 적으면 묻지 않는다
 UNSURE = ("아마 해당", "확인 필요")
 
 # 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y여야 통과한다.
@@ -308,7 +309,7 @@ class Judging:
         self.status = "failed" if self.chunks and len(self.errors) == len(self.chunks) else "done"
 
     def questions(self) -> list[dict]:
-        """'아마 해당'·'확인 필요'에서 많이 빠진 정보 순으로 아직 안 물은 질문 MAX_QUESTIONS 개.
+        """'아마 해당'·'확인 필요'에서 많이 빠진 정보 순으로 아직 안 물은 질문 MAX_QUESTIONS 개 (MIN_QUESTION_COUNT 개 넘게 갈리는 것만).
         count = 그 정보가 빠진 서비스 수"""
         answered = set(self.profile.get("extra") or {}) | ({"income"} if self.profile.get("income") else set())
         counts: dict[str, int] = {}
@@ -317,7 +318,7 @@ class Judging:
                 key = QUESTION_BY_LABEL[label]
                 if key not in answered:
                     counts[key] = counts.get(key, 0) + 1
-        top = sorted(counts.items(), key=lambda kv: -kv[1])[:MAX_QUESTIONS]
+        top = sorted(((k, n) for k, n in counts.items() if n >= MIN_QUESTION_COUNT), key=lambda kv: -kv[1])[:MAX_QUESTIONS]
         return [{"key": k, "count": n, "ask": QUESTIONS[k]["ask"], "options": QUESTIONS[k]["options"]} for k, n in top]
 
     def view(self) -> dict:

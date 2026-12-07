@@ -208,6 +208,14 @@ class QuestionTest(Base):
         self.assertEqual((v["rechecked"], v["counts"]["해당"], v["counts"]["해당 안 됨"]), (15, 25, 5))
         self.assertEqual(v["questions"], [])
 
+    def test_few_not_asked(self):
+        self.table.update({f"S{i:03d}": ("확인 필요", ["재산"]) for i in range(25, 29)})   # 재산은 4개뿐
+        judge, _ = _judge_by(self.table)
+        with mock.patch.object(ai, "judge", judge):
+            job = selectors.Judging(PROFILE)
+            asyncio.run(job.run())
+        self.assertNotIn("assets", [x["key"] for x in job.view()["questions"]])
+
     def test_bad_extra(self):
         for extra in ({"housing": "castle"}, {"nope": "x"}, {"income": "JA0201"}):
             with self.assertRaises(selectors.BadProfile):
