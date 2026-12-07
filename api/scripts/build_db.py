@@ -1,7 +1,7 @@
 """data/raw/ 원본으로 data/app.db(SQLite)를 새로 만든다.
 
 1. 임시 파일에 api/migrations/*.sql 을 번호 순서대로 적용 (schema_version 에 기록)
-2. 원본으로 표 채우기: services · conditions (serviceList.json, supportConditions.json)
+2. 원본으로 표 채우기: services · conditions · details (serviceList.json, supportConditions.json, serviceDetail.json)
                       places (places/places.json ← fetch_places.py)
 3. 확인: 개수, 좌표가 서울 동쪽 범위 안인지. 하나라도 실패하면 기존 app.db 는 그대로 둔다.
 4. 통과하면 app.db 로 바꿔치기
@@ -42,6 +42,18 @@ def fill(con):
     con.executemany("INSERT INTO conditions VALUES (?,?)",
                     [(c["서비스ID"], json.dumps(c, ensure_ascii=False)) for c in conds])
 
+    detail_file = RAW / "serviceDetail.json"
+    if not detail_file.exists():
+        raise SystemExit(f"{detail_file} 가 없습니다. 먼저 python api/scripts/fetch_all.py")
+    details = json.load(open(detail_file, encoding="utf-8"))
+    clean = lambda v: (v or "").strip() or None  # noqa: E731
+    con.executemany(
+        "INSERT INTO details VALUES (?,?,?,?,?,?,?,?,?,?)",
+        [(d["서비스ID"], clean(d.get("구비서류")), clean(d.get("본인확인필요구비서류")), clean(d.get("공무원확인구비서류")),
+          clean(d.get("온라인신청사이트URL")), clean(d.get("문의처")), clean(d.get("법령")), clean(d.get("자치법규")),
+          clean(d.get("행정규칙")), json.dumps(d, ensure_ascii=False)) for d in details],
+    )
+
     places_file = RAW / "places" / "places.json"
     if not places_file.exists():
         raise SystemExit(f"{places_file} 가 없습니다. 먼저 python api/scripts/fetch_places.py")
@@ -57,8 +69,9 @@ def check(con):
     errors = []
     n_services = con.execute("SELECT count(*) FROM services").fetchone()[0]
     n_conds = con.execute("SELECT count(*) FROM conditions").fetchone()[0]
-    if n_services < 1000 or n_conds < 1000:
-        errors.append(f"공공서비스가 너무 적음: services {n_services}, conditions {n_conds}")
+    n_details = con.execute("SELECT count(*) FROM details").fetchone()[0]
+    if n_services < 1000 or n_conds < 1000 or n_details < 1000:
+        errors.append(f"공공서비스가 너무 적음: services {n_services}, conditions {n_conds}, details {n_details}")
 
     out = con.execute(
         "SELECT name, lat, lng FROM places WHERE lat NOT BETWEEN ? AND ? OR lng NOT BETWEEN ? AND ?",
@@ -75,7 +88,7 @@ def check(con):
             if not con.execute("SELECT 1 FROM places WHERE kind = ? AND area LIKE ?", (kind, f"%{d}%")).fetchone():
                 errors.append(f"{d} 담당 {kind} 없음")
 
-    print(f"  services {n_services}, conditions {n_conds}")
+    print(f"  services {n_services}, conditions {n_conds}, details {n_details}")
     print("  places:")
     for kind, d, n, street in con.execute(
             "SELECT kind, district, count(*), sum(accuracy = 'street') FROM places GROUP BY kind, district ORDER BY kind, district"):

@@ -10,7 +10,7 @@ api/                FastAPI (8001)
   jobs.py           AI 판단 작업을 백그라운드로 돌리고 id 로 찾기 (메모리, 같은 상황은 1시간 재사용)
   ai.py             claude -p (Haiku) 호출
   store.py          data/app.db 읽기
-  migrations/       표 모양 SQL (001_services · 002_places), build_db.py 가 번호 순서로 적용
+  migrations/       표 모양 SQL (001_services · 002_places · 003_details), build_db.py 가 번호 순서로 적용
   scripts/          fetch_all.py(공공서비스 받기) · fetch_places.py(신청 장소 받기)
                     build_db.py(DB 만들기) · try_search.py(예시 실행)
 ui/                 Django (8000), DB 없음
@@ -62,7 +62,7 @@ data/
 ## 데이터 출처
 | 표 | 출처 |
 |---|---|
-| services · conditions | 행정안전부 공공서비스(혜택) 정보 API (gov24) |
+| services · conditions · details | 행정안전부 공공서비스(혜택) 정보 API (gov24: serviceList · supportConditions · serviceDetail) |
 | places 주민센터 | 공공데이터포털 광진구·강동구·송파구 동주민센터 현황 (좌표 포함) |
 | places 고용센터 · 건보지사 · 연금지사 | 공공데이터포털 고용복지플러스센터 · 건보 지사 · 연금 지사 현황 (주소) |
 | places 구청 · 보건소, 지사 좌표 | © OpenStreetMap contributors (ODbL), Nominatim |
