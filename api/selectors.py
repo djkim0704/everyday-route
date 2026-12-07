@@ -235,8 +235,9 @@ class Judging:
                     self.cost += out["cost_usd"]
                     self.tokens_in += out["tokens_in"]
                     self.tokens_out += out["tokens_out"]
+                ids = {s["서비스ID"] for s in chunk}
                 for r in out["results"]:
-                    if r.get("verdict") in VERDICT_ORDER:
+                    if r.get("id") in ids and r.get("verdict") in VERDICT_ORDER:   # 묶음에 없는 id 는 버림
                         self.verdicts[r["id"]] = {"verdict": r["verdict"], "reason": r.get("reason", "")}
                 for s in chunk:
                     self.verdicts.setdefault(s["서비스ID"], {"verdict": "확인 필요",

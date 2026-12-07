@@ -1,0 +1,10 @@
+[
+  {"id": "gwangjin-27-single-jobseeker", "label": "광진구 · 27세 남 · 1인가구 · 구직 중",
+   "profile": {"district": "광진구", "age": 27, "sex": "M", "income": null, "codes": ["JA0404", "JA0327"]}},
+  {"id": "gwangjin-28-low-income", "label": "광진구 · 28세 남 · 1인가구 · 구직 중 · 무주택 · 최근 전입 · 중위소득 50% 이하",
+   "profile": {"district": "광진구", "age": 28, "sex": "M", "income": "JA0201", "codes": ["JA0404", "JA0412", "JA0413", "JA0327"]}},
+  {"id": "songpa-33-pregnant", "label": "송파구 · 33세 여 · 임신 중 · 직장인 · 무주택 · 중위소득 101~200%",
+   "profile": {"district": "송파구", "age": 33, "sex": "F", "income": "JA0204", "codes": ["JA0302", "JA0326", "JA0412"]}},
+  {"id": "gangdong-72-single", "label": "강동구 · 72세 여 · 1인가구 · 중위소득 50% 이하",
+   "profile": {"district": "강동구", "age": 72, "sex": "F", "income": "JA0201", "codes": ["JA0404"]}}
+]

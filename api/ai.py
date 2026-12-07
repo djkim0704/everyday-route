@@ -75,11 +75,14 @@ async def judge(profile_text: str, services: list[dict], *, model: str | None = 
     except asyncio.TimeoutError:
         proc.kill()
         raise RuntimeError("claude -p 시간 초과")
-    if proc.returncode != 0:
-        raise RuntimeError(err.decode().strip()[:300] or f"claude exit {proc.returncode}")
-    data = json.loads(out)
-    if data.get("is_error"):
-        raise RuntimeError(str(data.get("result"))[:300])
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = {}
+    if proc.returncode != 0 or data.get("is_error"):
+        # 사용 한도 같은 오류는 stderr 가 아니라 stdout JSON 의 result 에 온다
+        msg = data.get("result") or err.decode().strip() or f"claude exit {proc.returncode}"
+        raise RuntimeError(str(msg)[:300])
     usage = data.get("usage") or {}
     return {"results": (data.get("structured_output") or {}).get("results", []),
             "cost_usd": data.get("total_cost_usd") or 0,
