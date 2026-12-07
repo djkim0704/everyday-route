@@ -110,6 +110,43 @@ class JudgingTest(Base):
             selectors.Judging({**PROFILE, "codes": ["XX9999"]})
 
 
+class OmitTest(Base):
+    """AI 가 호출은 성공했는데 답에서 서비스를 빠뜨린 경우"""
+
+    def _omitting(self, retry_ok=True):
+        calls = []
+
+        async def judge(text, services, *, model=None, effort=None):
+            calls.append(len(services))
+            ids = [s["id"] for s in services]
+            if len(calls) > 1 and len(ids) > 2 or (len(ids) <= 2 and not retry_ok):
+                ids = ids if len(ids) > 2 else []          # 다시 묻기에도 답 안 함
+            elif len(ids) > 2:
+                ids = ids[:-2]                             # 처음엔 마지막 2개를 빠뜨림
+            return {"results": [{"id": i, "verdict": "해당", "reason": "이유"} for i in ids],
+                    "cost_usd": 0.001, "tokens_in": 1, "tokens_out": 1}
+        return judge, calls
+
+    def test_retry_fills_missing(self):
+        judge, calls = self._omitting()
+        with mock.patch.object(ai, "judge", judge):
+            job = selectors.Judging(PROFILE, first=0, size=30, parallel=1)
+            asyncio.run(job.run())
+        v = job.view()
+        self.assertEqual(calls, [30, 2])
+        self.assertEqual((v["retries"], v["omitted"], v["counts"]["해당"]), (1, 0, 30))
+
+    def test_retry_still_missing(self):
+        judge, calls = self._omitting(retry_ok=False)
+        with mock.patch.object(ai, "judge", judge):
+            job = selectors.Judging(PROFILE, first=0, size=30, parallel=1)
+            asyncio.run(job.run())
+        v = job.view()
+        self.assertEqual((v["retries"], v["omitted"], v["counts"]["확인 필요"]), (1, 2, 2))
+        self.assertEqual(v["failed_calls"], 0)
+        self.assertEqual(sum(1 for x in job.verdicts.values() if x["reason"] == selectors.NO_RESULT), 2)
+
+
 class RegionTest(unittest.TestCase):
     def test_other_district_agency_excluded(self):
         s = _service(1, org="서울특별시노원구시설관리공단", kind="지방공기업")
