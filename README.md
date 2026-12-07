@@ -52,6 +52,13 @@ data/
    build_db.py 는 매번 app.db 를 새로 만든다 (migrations 적용 → 원본으로 채우기 → 개수·좌표 확인 → 통과하면 교체).
    표를 바꾸려면 `api/migrations/003_….sql` 을 추가하고 다시 실행.
 
+## 개발 workflow
+- Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(하네스) · `data-refresh`(데이터·DB 다시 만들기) · `commit`(커밋 규칙)
+- 로컬 실행: `./dev.sh up | down | restart | status | logs [api|ui]`
+- 테스트: `python3 -m unittest discover -s tests` (가짜 AI 로, 데이터 없이)
+- CI: `.github/workflows/ci.yml` 푸시·PR 마다 문법 · 테스트 · Django check · 스킬 형식 (모델 안 부름)
+- 커밋: `종류/내용` 한 줄 (feat · fix · refactor · docs · chore)
+
 ## 데이터 출처
 | 표 | 출처 |
 |---|---|

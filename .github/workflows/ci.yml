@@ -1,0 +1,42 @@
+# 푸시·PR 마다: 문법 · 테스트(AI·데이터 없이) · Django 설정 · 스킬 형식 검사. 모델은 부르지 않는다.
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: 문법
+        run: |
+          python -m compileall -q api ui tests
+          bash -n dev.sh
+
+      - name: 테스트
+        run: python -m unittest discover -s tests -v
+
+      - name: Django 설정
+        working-directory: ui
+        run: python manage.py check
+
+      - name: 스킬 형식 (name 이 폴더 이름과 같고 description 이 있음)
+        run: |
+          python - <<'PY'
+          import pathlib, re, sys
+          bad = []
+          for f in sorted(pathlib.Path(".claude/skills").glob("*/SKILL.md")):
+              m = re.match(r"---\n(.*?)\n---\n", f.read_text(), re.S)
+              meta = dict(l.split(":", 1) for l in m.group(1).splitlines()) if m else {}
+              if meta.get("name", "").strip() != f.parent.name or not meta.get("description", "").strip():
+                  bad.append(str(f))
+              print("ok" if str(f) not in bad else "BAD", f)
+          sys.exit(1 if bad else 0)
+          PY
