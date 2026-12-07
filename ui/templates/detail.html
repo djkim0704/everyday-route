@@ -14,11 +14,36 @@
 {% if b.target %}<div class="sec"><h3>누가 받나요?</h3><p>{{ b.target }}</p></div>{% endif %}
 {% if b.criteria %}<div class="sec"><h3>선정기준</h3><p>{{ b.criteria }}</p></div>{% endif %}
 {% if b.content %}<div class="sec"><h3>무엇을 받나요?</h3><p>{{ b.content }}</p></div>{% endif %}
-{% if b.apply_method %}<div class="sec"><h3>신청 방법</h3><p>{{ b.apply_method }}</p></div>{% endif %}
+{% if b.apply_method %}<div class="sec"><h3>신청 방법</h3><p>{{ b.apply_method }}</p>
+  {% if b.apply_url %}<a class="link" href="{{ b.apply_url }}" target="_blank" rel="noopener">온라인 신청 사이트 열기 ↗</a>{% endif %}
+</div>{% endif %}
 <div class="sec"><h3>신청 기한</h3><p>{{ b.deadline|default:"정보 없음" }}</p></div>
-{% if b.phone %}<div class="sec"><h3>문의</h3><p>{{ b.phone }}</p></div>{% endif %}
+
+{% if b.docs or b.docs_self or b.docs_official %}
+<div class="sec"><h3>준비할 서류</h3>
+  {% if b.docs %}<div class="doc"><b>내가 내는 서류</b><p>{{ b.docs }}</p></div>{% endif %}
+  {% if b.docs_self %}<div class="doc"><b>동의하면 담당자가 확인</b><p>{{ b.docs_self }}</p></div>{% endif %}
+  {% if b.docs_official %}<div class="doc"><b>담당 공무원이 확인 (안 내도 됨)</b><p>{{ b.docs_official }}</p></div>{% endif %}
+  <div class="hint">주민등록등본 · 가족관계증명서는 정부24(gov.kr)에서 바로 뗄 수 있어요.</div>
+</div>
+{% endif %}
+
+{% if b.contact or b.phone %}<div class="sec"><h3>문의</h3><p>{{ b.contact|default:b.phone }}</p></div>{% endif %}
+{% if b.laws or b.local_laws %}
+<div class="sec"><h3>근거</h3>
+  <div class="chips">{% for l in b.local_laws %}<span class="tag">{{ l }}</span>{% endfor %}{% for l in b.laws %}<span class="tag">{{ l }}</span>{% endfor %}</div>
+</div>
+{% endif %}
+
+<div class="sec mine">
+  <h3>내가 받을 수 있는지 정부 정보로 확인하기</h3>
+  <p>정부24 에 본인 인증으로 로그인하면 소득 · 재산 같은 행정 정보로 받을 수 있는 혜택을 알려 줘요.</p>
+  <p><b>정부24 › 혜택알리미 › 나의 혜택</b></p>
+  <a class="link" href="https://www.gov.kr/portal/main" target="_blank" rel="noopener">정부24 열기 ↗</a>
+</div>
+
 {% if b.url %}
-<div class="foot"><div class="inner"><a class="btn" href="{{ b.url }}" target="_blank" rel="noopener">정부 사이트에서 자세히 보기</a></div></div>
+<div class="foot"><div class="inner"><a class="btn" href="{{ b.url }}" target="_blank" rel="noopener">정부24 에서 이 지원금 자세히 보기</a></div></div>
 {% endif %}
 {% endif %}
 {% endblock %}
