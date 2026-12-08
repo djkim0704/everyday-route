@@ -10,8 +10,8 @@ api/                FastAPI (8001)
   ai.py             claude -p: extract(글 → 조건, 기본) · judge(예전 바로 판정)
   cache.py          LLM 이 뽑은 조건 저장소 data/extract_cache.db (키 = 뽑기 버전 + 지원대상 + 선정기준 해시)
   extract.py        LLM 결과 다듬기(normalize) · 정규식 뽑기(LLM 실패 · JUDGE_MODE=rules)
-  judge.py          rules/judge.json 대로 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
-  rules/            뽑기 · 판정 룰 JSON (룰마다 examples, 테스트가 검사)
+  judge.py          뽑은 조건 JSON 을 코드로 판정: 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
+  rules/extract.json LLM 에게 주는 뽑기 기준 (조건 종류 · 값 · 뽑기 규칙) + 정규식 예비 뽑기 (examples 는 테스트가 검사)
   jobs.py           AI 판단 작업을 백그라운드로 돌리고 id 로 찾기 (메모리, 같은 상황은 1시간 재사용)
   ai.py             claude -p (Haiku) 호출
   store.py          data/app.db 읽기

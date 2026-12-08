@@ -3,7 +3,7 @@
 내 상황 → 정부·서울시·자치구(광진·송파·강동) 공공서비스 중 받을 수 있는 것. 구조와 주소는 README.md.
 
 - api(FastAPI 8001): `main.py` 주소만, 로직은 `selectors.py`, 판단 작업은 `jobs.py`(메모리)
-- 판정 흐름 (기본 `JUDGE_MODE=llm`): 거른 서비스마다 글 해시로 `data/extract_cache.db` 를 찾고, 없는 것만 LLM(`ai.extract`, `claude -p` Haiku)이 `api/rules/extract.json` 기준대로 조건을 뽑아 저장 → `api/rules/judge.json` 대로 `judge.py` 가 판정. LLM 은 판정하지 않는다. 판정을 프롬프트로 조정하지 않고 JSON 을 고친다. `JUDGE_MODE=rules` 는 정규식 뽑기(`extract.py`, LLM 실패 때도 씀), `ai` 는 예전 AI 바로 판정
+- 판정 흐름 (기본 `JUDGE_MODE=llm`): 거른 서비스마다 글 해시로 `data/extract_cache.db` 를 찾고, 없는 것만 LLM(`ai.extract`, `claude -p` Haiku)이 `api/rules/extract.json` 기준대로 조건을 뽑아 저장 → 뽑은 조건 JSON 을 `judge.py` 코드가 판정 (기준 값도 judge.py 상수). LLM 은 판정하지 않는다. 판정을 프롬프트로 조정하지 않고 judge.py 를 고친다. `JUDGE_MODE=rules` 는 정규식 뽑기(`extract.py`, LLM 실패 때도 씀), `ai` 는 예전 AI 바로 판정
 - ui(Django 8000, DB 없음): `pages/views.py` 는 api 를 부르고 템플릿에 넘기기만. 결과 화면은 판단 중 `/results/part` 를 1초마다 다시 그린다
 - 에러는 `{"error": "메시지"}`. api 주소는 `/api`·버전 접두어 없이 GET·POST 만
 

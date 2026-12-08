@@ -354,7 +354,7 @@ class Judging:
 
 
 class RuleJudging(Judging):
-    """룰 판정 (AI 없이): 서비스마다 api/rules/extract.json 으로 조건을 뽑고 judge.json 으로 판정한다.
+    """룰 판정 (AI 없이): 서비스마다 api/rules/extract.json 으로 조건을 뽑고 judge.py 로 판정한다.
     Judging 과 화면 · api 가 같게 보도록 view() 는 그대로 쓰고, 호출 수 · 비용은 0, 바로 끝난다.
     같은 입력이면 늘 같은 결과라 추가 질문에 답하면 전부 다시 판정한다 (base 는 쓰지 않음)."""
 
@@ -377,7 +377,7 @@ class RuleJudging(Judging):
 
 
 class ExtractJudging(Judging):
-    """기본 흐름: 조건 뽑기는 LLM, 판정은 룰 (api/judge.py).
+    """기본 흐름: 조건 뽑기는 LLM, 판정은 코드 (api/judge.py).
 
     1. 거른 서비스마다 글 해시로 저장소(api/cache.py)를 찾는다 → 있으면 바로 판정
     2. 없는 것만(글이 같은 것은 하나로) EXTRACT_CHUNK(5)개씩 묶어 ai.extract 에 보내고, 받은 조건을 다듬어(extract.normalize)

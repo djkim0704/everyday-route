@@ -13,7 +13,7 @@
  <div class="box"><b>입력</b>구 · 나이 · 성별 · 소득 · 해당 항목<div class="m">+ 추가 질문 답 (주거 · 수급 · 재산 …)</div></div><div class="arr">→</div>
  <div class="box"><b>1차 거르기 (코드)</b>지역 · 사용자구분 · 나이 · 성별 · 대상 코드<div class="m">10,898 → 약 300~470개 · 6ms</div></div><div class="arr">→</div>
  <div class="box hot"><b>해시로 저장소 찾기</b>sha256(뽑기 버전 + 지원대상 + 선정기준)<div class="m">data/extract_cache.db · 글이 같으면 한 번만</div></div><div class="arr">→</div>
- <div class="box hot"><b>룰 판정 (judge.py)</b>judge.json 대로 조건마다<br>충족 · 불충족 · 모름<div class="m">0초 · 같은 입력 = 같은 결과</div></div><div class="arr">→</div>
+ <div class="box hot"><b>코드 판정 (judge.py)</b>뽑은 조건 JSON 을 조건마다<br>충족 · 불충족 · 모름<div class="m">0초 · 같은 입력 = 같은 결과</div></div><div class="arr">→</div>
  <div class="box"><b>결과 화면</b>해당 · 아마 해당 · 확인 필요<br>+ 추가 질문<div class="m">1초마다 다시 그림 (뽑히는 대로)</div></div>
 </div>
 <div class="flow" style="margin-top:10px">
@@ -36,7 +36,7 @@
 </div>
 <div class="lane"><h2>③ 무엇을 바꾸면 무엇이 다시 도나</h2>
 <table><tr><th>바꾼 것</th><th>다시 하는 일</th><th>비용</th></tr>
-<tr><td>judge.json (판정 기준)</td><td>저장된 조건으로 바로 다시 판정</td><td class="r">0초 · $0</td></tr>
+<tr><td>judge.py (판정 코드 · 기준 값)</td><td>저장된 조건으로 바로 다시 판정</td><td class="r">0초 · $0</td></tr>
 <tr><td>서비스 글 (데이터 갱신)</td><td>바뀐 서비스만 다시 뽑기</td><td class="r">바뀐 만큼</td></tr>
 <tr><td>extract.json 뽑기 기준 · 모델</td><td>버전 해시가 바뀜 → 쓰일 때 다시 뽑기</td><td class="r">약 $0.2 / 450개</td></tr>
 <tr><td>추가 질문에 답함</td><td>저장된 조건으로 바로 다시 판정</td><td class="r">0초 · $0</td></tr></table>

@@ -1,4 +1,4 @@
-"""룰 뽑기(extract.json)와 룰 판정(judge.json) 테스트. JSON 에 적힌 examples 를 그대로 검사해서,
+"""뽑기 기준(extract.json)과 판정(judge.py) 테스트. JSON 에 적힌 examples 를 그대로 검사해서,
 룰을 더할 때 examples 만 같이 적으면 테스트가 따라온다."""
 import json
 import sys
@@ -46,7 +46,7 @@ class ExtractExamplesTest(unittest.TestCase):
                 self.assertNotIn((t, v), [(f["type"], f.get("value")) for f in E.extract_line(ex["text"])])
 
     def test_rules_json_valid(self):
-        for name in ("extract.json", "judge.json"):
+        for name in ("extract.json",):
             json.loads((Path(E.__file__).parent / "rules" / name).read_text(encoding="utf-8"))
 
 
@@ -95,15 +95,15 @@ class JudgeTest(unittest.TestCase):
 
     def test_open_and_preferential(self):
         self.assertEqual(J.judge(ME, [{"text": "모든 시민", "mode": "any", "open": True, "preferential": False, "conds": []}])["verdict"],
-                         J.rules()["settings"]["open_only"])
-        self.assertEqual(J.judge(ME, [])["verdict"], J.rules()["settings"]["no_conditions"])
+                         J.OPEN_ONLY)
+        self.assertEqual(J.judge(ME, [])["verdict"], J.NO_CONDITIONS)
         r = J.judge(ME, line("만 19세~39세 청년") + line("장애인 우선 선정"))
         self.assertEqual(r["verdict"], "해당")
         self.assertEqual(r["perks"], ["장애인 우선 선정"])
 
     def test_other_text_left(self):
         r = J.judge(ME, line("만 19세~39세 청년") + line("사업 참여 의지가 있는 사람"))
-        self.assertEqual(r["verdict"], J.rules()["settings"]["only_other_left"])
+        self.assertEqual(r["verdict"], J.ONLY_OTHER_LEFT)
 
     def test_region(self):
         self.assertEqual(self.v("광진구에 거주하는 주민")["verdict"], "해당")
