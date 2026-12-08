@@ -3,6 +3,8 @@
 1. 1차 거르기(search.run) 뒤 서비스마다 글 해시로 저장소(cache)를 찾는다 → 있으면 바로 판정
 2. 없는 것만(글이 같은 것은 하나로) 첫 묶음 FIRST_CHUNK 개, 나머지 EXTRACT_CHUNK 개씩 ai.extract 에 보내고
    PARALLEL 개까지 앞 묶음부터 동시에 돌린다. 받은 조건은 다듬어(ai.normalize) 저장하고 판정한다
+   판정은 서비스의 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다 (자녀 둘이면 둘 다 보고 맞는 아이 기준).
+   고르지 않은 받는 사람의 서비스(예: 자녀를 안 골랐는데 자녀 대상)는 결과에 안 보인다 (other_target 개수만)
 3. 묶음 호출이 실패하거나 LLM 이 서비스를 빠뜨리면 작업은 failed (다시 묻거나 다른 방법으로 대신하지 않는다)
 
 같은 상황(profile)으로 1시간 안에 다시 오면 새로 판정하지 않고 같은 작업을 돌려준다 (failed 는 새로).
@@ -48,7 +50,7 @@ class Job:
         self.model, self.effort = model, effort
         self.version = ai.extract_version()
         self.verdicts: dict[str, dict] = {}
-        self.sources: dict[str, dict] = {}   # 서비스ID → {source: saved|llm, hash, lines, places} (판정 과정 보기용)
+        self.sources: dict[str, dict] = {}   # 서비스ID → {source, hash, for, lines, places, person} (판정 과정 보기용)
         self.errors: list[str] = []
         self.done_calls = self.cache_hits = 0
         self.cost = 0.0
@@ -77,13 +79,22 @@ class Job:
             self.status = "done"
 
     def _judge(self, s: dict, data: dict, source: str) -> None:
-        """뽑은 것(data = {lines, places})으로 판정하고 출처를 적어 둔다"""
+        """뽑은 것(data = {for, lines, places})으로 받는 사람마다 판정해 가장 좋은 것을 쓰고 출처를 적어 둔다"""
         k = self.keys[s["서비스ID"]]
-        self.sources[s["서비스ID"]] = {"source": source, "hash": k, "lines": data["lines"], "places": data["places"]}
-        v = judge.judge(self.profile, data["lines"])
-        missing = [m for m in v["missing"] if m in options.QUESTION_BY_LABEL] if v["verdict"] in UNSURE else []
-        self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"], "missing": missing,
-                                       "perks": v["perks"]}
+        for_ = data.get("for", "self")
+        best, person = None, None
+        for p in judge.candidates(self.profile, for_):
+            v = judge.judge(judge.context(self.profile, p), data["lines"])
+            if best is None or VERDICT_ORDER[v["verdict"]] < VERDICT_ORDER[best["verdict"]]:
+                best, person = v, p
+        if best is None:
+            best = {"verdict": "해당 안 됨", "reason": f"{judge.FOR_LABELS[for_]} 대상 지원금이에요 (고르지 않음).",
+                    "missing": [], "perks": []}
+        self.sources[s["서비스ID"]] = {"source": source, "hash": k, "for": for_, "lines": data["lines"],
+                                      "places": data["places"], "person": person}
+        missing = [m for m in best["missing"] if m in options.QUESTION_BY_LABEL] if best["verdict"] in UNSURE else []
+        self.verdicts[s["서비스ID"]] = {"verdict": best["verdict"], "reason": best["reason"], "missing": missing,
+                                       "perks": best["perks"], "for": for_, "person": person["label"] if person else None}
 
     async def _ask(self, chunk: list[dict]) -> None:
         """묶음 하나를 뽑아 저장하고 판정한다. 답에 빠진 서비스가 있으면 RuntimeError"""
@@ -98,7 +109,8 @@ class Job:
             s = by_id.pop(r.get("id"), None)
             if s is None:
                 continue
-            data = {"lines": ai.normalize(r.get("lines")), "places": ai.normalize_places(r.get("places"))}
+            data = {"for": ai.normalize_for(r.get("for")), "lines": ai.normalize(r.get("lines")),
+                    "places": ai.normalize_places(r.get("places"))}
             k = self.keys[s["서비스ID"]]
             cache.put(k, s["서비스ID"], self.version, data)
             for same in self.waiting[k]:
@@ -141,17 +153,26 @@ class Job:
         return [{"key": k, "count": n, "ask": options.QUESTIONS[k]["ask"], "options": options.QUESTIONS[k]["options"]}
                 for k, n in top]
 
+    def people(self) -> list[str]:
+        """결과를 묶는 받는 사람 이름 순서: 고른 사람만, 나 · 자녀들 · 부모님들"""
+        groups = options.people(self.profile)
+        return [p["label"] for p in groups["self"] + groups["child"] + groups["parent"]]
+
     def view(self) -> dict:
-        """지금까지 판정한 결과. '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬"""
-        items, excluded, counts = [], [], {k: 0 for k in VERDICT_ORDER}
+        """지금까지 판정한 결과. 고르지 않은 받는 사람 대상은 빼고(other_target 개수만),
+        '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬"""
+        items, excluded, counts, other = [], [], {k: 0 for k in VERDICT_ORDER}, 0
         for s in self.rows:
             v = self.verdicts.get(s["서비스ID"])
             if not v:
                 continue
+            if v["person"] is None:
+                other += 1
+                continue
             counts[v["verdict"]] += 1
             if v["verdict"] != "해당 안 됨":
                 items.append({**search.summary(s), "verdict": v["verdict"], "reason": v["reason"],
-                              "places": self.sources[s["서비스ID"]]["places"]})
+                              "for": v["for"], "person": v["person"], "places": self.sources[s["서비스ID"]]["places"]})
             else:
                 excluded.append({"id": s["서비스ID"], "name": s.get("서비스명"), "org": s.get("소관기관명"),
                                  "reason": v["reason"]})
@@ -161,6 +182,7 @@ class Job:
             "status": self.status,
             "error": f"조건 뽑기에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
             "questions": self.questions() if self.status == "done" else [], "rechecked": self.rechecked,
+            "people": self.people(), "other_target": other,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
             "excluded": excluded if self.status != "running" else [],
             "cache_hits": self.cache_hits, "llm_calls": len(self.chunks), "done_calls": self.done_calls,
@@ -179,7 +201,8 @@ class Job:
         return {"id": benefit_id, "name": s.get("서비스명"), "target": s.get("지원대상"), "criteria": s.get("선정기준"),
                 "verdict": v["verdict"], "reason": v["reason"], "missing": v["missing"], "perks": v["perks"],
                 "source": src["source"], "hash": src["hash"][:12], "lines": src["lines"],
-                "steps": judge.explain(self.profile, src["lines"])}
+                "for": judge.FOR_LABELS[src["for"]], "person": v["person"],
+                "steps": judge.explain(judge.context(self.profile, src["person"]), src["lines"]) if src["person"] else []}
 
 
 # ---- 작업 보관 ----

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app.main import app  # noqa: E402
 
 client = TestClient(app)
-ME = {"district": "광진구", "age": 27}
+ME = {"district": "광진구", "targets": ["self"], "me": {"age": 27}}
 
 
 class MainTest(unittest.TestCase):
@@ -21,7 +21,9 @@ class MainTest(unittest.TestCase):
     def test_bad_input(self):
         r = client.post("/results", json={**ME, "codes": ["XX9999"]})
         self.assertEqual((r.status_code, list(r.json())), (400, ["error"]))
-        r = client.post("/results", json={**ME, "age": 200})
+        r = client.post("/results", json={**ME, "me": {"age": 200}})
+        self.assertEqual((r.status_code, list(r.json())), (400, ["error"]))
+        r = client.post("/results", json={**ME, "targets": ["child"]})
         self.assertEqual((r.status_code, list(r.json())), (400, ["error"]))
 
     def test_missing_job(self):

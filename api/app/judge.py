@@ -3,8 +3,13 @@
 조건 하나 → yes(충족) · no(불충족) · unknown(모름). 줄끼리는 '그리고', 줄 안에서 mode any 는 '또는', all 은 '그리고'.
 최종: 줄 하나라도 no → 해당 안 됨 / unknown 이 남으면 확인 필요 / 모두 yes → 해당 (조건으로 못 바꾼 줄이 남으면 아마 해당)
       / 조건 줄 없이 누구나 대상 줄만 → 해당 / 아무것도 못 뽑음 → 확인 필요. 우대 줄은 판정에서 빼고 perks 로만.
-judge(profile, lines) → {"verdict", "reason", "missing": [질문 label], "perks": [우대 줄 글]}
+받는 사람: 서비스의 for(self · child · parent · household)로 고른 사람마다(candidates) 따로 판정한다.
+  사람 조건(나이 · 장애 · 학생 · 고용 · 집단)은 받는 사람, who 가 applicant 면 신청하는 나와 비교하고,
+  가구 조건(가구 · 임신·출산 · 소득 · 주거 · 재산 · 거주 · 지역)은 우리 집과 비교한다.
+judge(ctx, lines) → {"verdict", "reason", "missing": [질문 label], "perks": [우대 줄 글]}   ctx = context(profile, 사람)
 """
+from api.app import options
+
 YES, NO, UNKNOWN = "yes", "no", "unknown"
 INF = float("inf")
 
@@ -20,14 +25,19 @@ ASSETS_RANGE = {"a1": (0, 50_000_000), "a2": (50_000_001, 130_000_000), "a3": (1
 RESIDENCE_RANGE = {"r1": (0, 5), "r2": (6, 12), "r3": (12, 36), "r4": (37, INF)}   # 개월
 AGE_WORDS = {"youth": (19, 39), "senior": (65, INF), "child": (0, 12)}
 
-# 조건 → 입력 화면 '해당 항목' 코드. 골랐으면 yes, 안 골랐으면 no
-CODES = {"disability.disabled": "JA0328", "household.single": "JA0404", "household.single_parent": "JA0403",
-         "household.many_kids": "JA0411", "household.multicultural": "JA0401", "pregnancy.pregnant": "JA0302",
-         "pregnancy.birth": "JA0303", "pregnancy.infertile": "JA0301", "student.student": "JA0320",
-         "job.jobseeker": "JA0327", "job.worker": "JA0326", "group.veteran": "JA0329"}
+# 조건 → 사람 코드 (options.people). 있으면 yes, 없으면 no. 자녀 · 부모님은 KNOWN_FOR_OTHERS 만 물었으니 나머지는 모름
+PERSON_CODES = {"disability.disabled": "JA0328", "student.student": "JA0320", "job.jobseeker": "JA0327",
+                "job.worker": "JA0326", "group.veteran": "JA0329", "group.business": "biz"}
+KNOWN_FOR_OTHERS = {"disability.disabled"}
+# 조건 → 우리 집 코드 (options.house_codes: 고른 것 + 계산한 것)
+HOUSE_CODES = {"household.single": "JA0404", "household.single_parent": "JA0403", "household.many_kids": "JA0411",
+               "household.multicultural": "JA0401", "pregnancy.pregnant": "JA0302", "pregnancy.birth": "JA0303",
+               "pregnancy.infertile": "JA0301"}
 # 입력으로 고를 수 없는 집단 → 늘 no (해당 항목에 없는 상태는 해당하지 않는 것으로 본다)
 NOT_EXPRESSIBLE = {"group.soldier", "group.artist", "group.victim", "group.defector", "group.foreigner",
-                   "group.farmer", "group.business", "group.homeless", "group.special_worker"}
+                   "group.farmer", "group.homeless", "group.special_worker"}
+FOR_LABELS = {"self": "나", "child": "자녀", "parent": "부모님", "household": "가구"}
+NOBODY = {"role": None, "label": "", "age": None, "sex": None, "work": None, "codes": set()}   # 신청하는 나를 안 고름 → 모름
 # 추가 질문 답으로 판정: 조건 → (질문 key, {답: 상태}, 그 밖의 답일 때). 답이 없으면 unknown + 그 질문
 EXTRA = {"housing.no_house": ("housing", {"own": NO}, YES),
          "housing.monthly": ("housing", {"monthly": YES}, NO),
@@ -58,7 +68,12 @@ def _won_text(won: int) -> str:
 
 
 def describe(c: dict) -> str:
-    """조건을 사람이 읽는 짧은 말로: 만 19~39세 · 중위소득 150% 이하 · 1인가구 …"""
+    """조건을 사람이 읽는 짧은 말로: 만 19~39세 · 중위소득 150% 이하 · 1인가구 … (신청인 기준이면 앞에 '신청인')"""
+    text = _describe(c)
+    return f"신청인 {text}" if c.get("who") == "applicant" else text
+
+
+def _describe(c: dict) -> str:
     t = c["type"]
     if t == "age" and "value" not in c:
         lo, hi = c.get("min"), c.get("max")
@@ -93,14 +108,31 @@ def _ranged(table: dict, answer: str | None, question: str, **cond) -> tuple[str
     return _range_state(table[answer], **cond), None
 
 
+def candidates(profile: dict, for_: str) -> list[dict]:
+    """서비스 받는 사람(for) → 판정할 사람들. 고르지 않은 받는 사람이면 빈 목록 (결과에 안 보임).
+    가구 대상(주거급여 · 생계급여 …)은 나를 골랐을 때만 나로 본다"""
+    groups = options.people(profile)
+    return groups["self"] if for_ == "household" else groups.get(for_, [])
+
+
+def context(profile: dict, person: dict) -> dict:
+    """판정에 쓰는 값: 받는 사람(target) · 신청하는 나(applicant) · 우리 집 코드(house) · 구 · 소득 · 추가 답"""
+    me = options.people(profile)["self"]
+    return {"district": profile["district"], "income": profile.get("income"), "extra": profile.get("extra") or {},
+            "house": options.house_codes(profile), "target": person, "applicant": me[0] if me else NOBODY}
+
+
 def check(c: dict, me: dict) -> tuple[str, str | None]:
-    """조건 하나 → (yes|no|unknown, 모르면 물어볼 질문 key)"""
+    """조건 하나 → (yes|no|unknown, 모르면 물어볼 질문 key). me = context(...)"""
     t, v = c["type"], c.get("value")
     extra = me.get("extra") or {}
     key = f"{t}.{v}"
+    person = me["applicant"] if c.get("who") == "applicant" else me["target"]
     if t == "age":
         lo, hi = AGE_WORDS[v] if v else (c.get("min"), c.get("max"))
-        return _range_state((me["age"], me["age"]), lo, hi), None
+        if person["age"] is None:
+            return UNKNOWN, None
+        return _range_state((person["age"], person["age"]), lo, hi), None
     if t == "income":
         return _ranged(INCOME_RANGE, me.get("income"), "income", cond_max=c["max"])
     if t == "assets":
@@ -114,8 +146,12 @@ def check(c: dict, me: dict) -> tuple[str, str | None]:
         if me["district"] in area or any(w in area for w in REGION_YES_WORDS):
             return YES, None
         return (UNKNOWN if area[:1].isdigit() else NO), None
-    if key in CODES:
-        return (YES if CODES[key] in (me.get("codes") or []) else NO), None
+    if key in HOUSE_CODES:
+        return (YES if HOUSE_CODES[key] in me["house"] else NO), None
+    if key in PERSON_CODES:
+        if person["role"] is None or (person["role"] != "self" and key not in KNOWN_FOR_OTHERS):
+            return UNKNOWN, None
+        return (YES if PERSON_CODES[key] in person["codes"] else NO), None
     if key in NOT_EXPRESSIBLE:
         return NO, None
     if key in EXTRA:

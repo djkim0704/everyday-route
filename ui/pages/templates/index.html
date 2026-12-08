@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="top"><h1>받을 수 있는 지원금 찾기</h1></div>
-<div class="hello">내 상황을<br>골라 주세요</div>
-<div class="hello-sub">지금은 고르는 방식이에요. 말로 쓰는 입력은 다음 단계에서 붙여요.</div>
+<div class="hello">누구를 위한 지원금을<br>찾을까요?</div>
+<div class="hello-sub">고른 사람에 맞춰 물어볼 것이 늘어나요.</div>
 
 {% if opts %}
 <form action="{% url 'results' %}" method="post">{% csrf_token %}
@@ -11,31 +11,120 @@
     {% for d in opts.districts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
   </select>
 
-  <div class="label">나이 · 성별</div>
-  <div class="row">
-    <input class="input" type="number" name="age" min="0" max="120" placeholder="만 나이" required>
-    <select name="sex">
-      <option value="">성별 선택 안 함</option>
-      <option value="M">남성</option>
-      <option value="F">여성</option>
-    </select>
-  </div>
-
-  <div class="label">가구 소득 (기준 중위소득 대비)</div>
-  <select name="income">
-    <option value="">잘 모르겠어요</option>
-    {% for k, v in opts.income.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
-  </select>
-
-  <div class="label">해당하는 것 모두</div>
+  <div class="label">누구를 위한 지원금인가요? <span class="label-sub">여러 명 골라도 돼요</span></div>
   <div class="chips">
-    {% for k, v in opts.codes.items %}
-    <label class="chip"><input type="checkbox" name="codes" value="{{ k }}"><span>{{ v }}</span></label>
+    {% for k, v in opts.targets.items %}
+    <label class="chip"><input type="checkbox" name="targets" value="{{ k }}" data-branch="{{ k }}"><span>{{ v }}</span></label>
     {% endfor %}
   </div>
 
-  <div class="foot"><div class="inner"><button class="btn" type="submit">찾아보기</button></div></div>
+  {# ── 나 ── #}
+  <fieldset class="tree" data-for="self" hidden disabled>
+    <div class="tree-title">나</div>
+    <div class="label">만 나이 · 성별</div>
+    <div class="row">
+      <input class="input" type="number" name="me_age" min="0" max="120" placeholder="만 나이" required>
+      <select name="me_sex">
+        <option value="">성별 선택 안 함</option>
+        <option value="M">남성</option>
+        <option value="F">여성</option>
+      </select>
+    </div>
+    <div class="label">지금 하는 일</div>
+    <div class="chips">
+      {% for k, v in opts.work.items %}
+      <label class="chip"><input type="radio" name="me_work" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+    <div class="label">해당하면</div>
+    <div class="chips">
+      {% for k, v in opts.self_codes.items %}
+      <label class="chip"><input type="checkbox" name="me_codes" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  {# ── 자녀 ── #}
+  <fieldset class="tree" data-for="child" hidden disabled>
+    <div class="tree-title">자녀</div>
+    <div class="people" id="children"></div>
+    <button class="btn line sm" type="button" data-add="child">+ 자녀 추가</button>
+  </fieldset>
+
+  {# ── 부모님 ── #}
+  <fieldset class="tree" data-for="parent" hidden disabled>
+    <div class="tree-title">부모님</div>
+    <div class="people" id="parents"></div>
+    <button class="btn line sm" type="button" data-add="parent">+ 한 분 더</button>
+  </fieldset>
+
+  {# ── 우리 집 (늘) ── #}
+  <fieldset class="tree home" hidden disabled data-home>
+    <div class="tree-title">우리 집</div>
+    <div class="label">배우자</div>
+    <div class="chips">
+      <label class="chip"><input type="radio" name="spouse" value="yes" required><span>있음</span></label>
+      <label class="chip"><input type="radio" name="spouse" value="no"><span>없음</span></label>
+    </div>
+    <fieldset class="sub" data-kids>
+      <div class="label">자녀</div>
+      <div class="chips">
+        {% for k, v in opts.kids.items %}
+        <label class="chip"><input type="radio" name="kids" value="{{ k }}"{% if forloop.first %} required{% endif %}><span>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="label">임신 · 출산</div>
+    <div class="chips">
+      {% for k, v in opts.pregnancy.items %}
+      <label class="chip"><input type="radio" name="pregnancy" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+    <div class="label">가구 소득 (기준 중위소득 대비)</div>
+    <select name="income">
+      <option value="">잘 모르겠어요</option>
+      {% for k, v in opts.income.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+    </select>
+    <div class="label">사는 집</div>
+    <select name="housing">
+      <option value="">말하지 않을래요</option>
+      {% for k, v in opts.housing.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+    </select>
+    <div class="label">해당하면</div>
+    <div class="chips">
+      {% for k, v in opts.house_codes.items %}
+      <label class="chip"><input type="checkbox" name="codes" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <div class="foot"><div class="inner"><div class="form-error" id="form-error" hidden></div><button class="btn" type="submit">찾아보기</button></div></div>
 </form>
+
+<template id="tpl-child">
+  <div class="person">
+    <div class="person-head"><b class="person-name"></b><button class="x" type="button" data-remove>빼기</button></div>
+    <div class="row">
+      <select data-name="age" required>
+        <option value="">나이 고르기</option>
+        <option value="unborn">태어날 아이</option>
+        {% for n in ages %}<option value="{{ n }}">만 {{ n }}세</option>{% endfor %}
+      </select>
+      <label class="chip"><input type="checkbox" data-name="disabled" value="1"><span>장애</span></label>
+    </div>
+  </div>
+</template>
+<template id="tpl-parent">
+  <div class="person">
+    <div class="person-head"><b class="person-name"></b><button class="x" type="button" data-remove>빼기</button></div>
+    <input class="input" type="number" data-name="age" min="30" max="120" placeholder="만 나이" required>
+    <div class="chips gap">
+      <label class="chip"><input type="checkbox" data-name="together" value="1"><span>같이 살아요</span></label>
+      <label class="chip"><input type="checkbox" data-name="disabled" value="1"><span>장애</span></label>
+      <label class="chip"><input type="checkbox" data-name="care" value="1"><span>장기요양 등급</span></label>
+    </div>
+  </div>
+</template>
 
 <div class="loading" id="loading" hidden>
   <div class="spinner"></div>
@@ -43,8 +132,74 @@
   <div class="loading-sub">AI가 확인한 것부터 바로 보여 드려요.</div>
 </div>
 <script>
+  // 트리: 받는 사람을 고르면 그 가지가 열린다. 닫힌 가지는 disabled 라 보내지도 검사하지도 않는다
+  var form = document.querySelector("form");
+  var ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째"];
+  var LIMIT = {child: 8, parent: 4};
+
+  function show(box, on) { box.hidden = !on; box.disabled = !on; }
+
+  function renumber(kind) {
+    var rows = document.querySelectorAll("#" + (kind === "child" ? "children" : "parents") + " .person");
+    rows.forEach(function (row, i) {
+      row.querySelector(".person-name").textContent = kind === "child" ? ORDINAL[i] : "부모님 " + (i + 1);
+      row.querySelectorAll("[data-name]").forEach(function (el) { el.name = kind + "_" + i + "_" + el.dataset.name; });
+      row.querySelector("[data-remove]").hidden = rows.length === 1;   // 한 명은 남긴다
+    });
+    var add = document.querySelector("[data-add=" + kind + "]");
+    add.hidden = rows.length >= LIMIT[kind];
+  }
+
+  function addPerson(kind) {
+    var list = document.getElementById(kind === "child" ? "children" : "parents");
+    list.appendChild(document.getElementById("tpl-" + kind).content.cloneNode(true));
+    renumber(kind);
+  }
+
+  function update() {
+    var chosen = Array.from(form.querySelectorAll("[name=targets]:checked")).map(function (x) { return x.value; });
+    document.querySelectorAll("fieldset[data-for]").forEach(function (box) { show(box, chosen.indexOf(box.dataset.for) >= 0); });
+    ["child", "parent"].forEach(function (kind) {
+      var list = document.getElementById(kind === "child" ? "children" : "parents");
+      if (chosen.indexOf(kind) >= 0 && !list.children.length) addPerson(kind);
+    });
+    show(document.querySelector("[data-home]"), chosen.length > 0);
+    show(document.querySelector("[data-kids]"), chosen.indexOf("child") < 0);   // 자녀를 골랐으면 넣은 수로 계산
+  }
+
+  // 빠진 칸이 있으면 무엇이 빠졌는지 아래에 적고 그 칸으로 옮긴다 (브라우저 안내만으로는 칩이 잘 안 보임)
+  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", spouse: "배우자 있음 · 없음을 골라 주세요",
+              kids: "자녀 수를 골라 주세요"};
+  function missing() {
+    if (!form.querySelector("[name=targets]:checked")) return form.querySelector("[name=targets]");
+    return form.querySelector(":invalid:not(fieldset)");
+  }
+  form.querySelector("button[type=submit]").addEventListener("click", function (e) {
+    document.querySelectorAll(".need").forEach(function (x) { x.classList.remove("need"); });
+    var bad = missing(), box = document.getElementById("form-error");
+    box.hidden = !bad;
+    if (!bad) return;
+    e.preventDefault();
+    var key = bad.name.replace(/^(child|parent)_\d+_/, "$1_");
+    box.textContent = NEED[bad.name] || (key === "child_age" ? "자녀 나이를 골라 주세요" : key === "parent_age" ? "부모님 나이를 넣어 주세요" : "빠진 칸을 채워 주세요");
+    var spot = bad.closest(".chips") || bad;
+    spot.classList.add("need");
+    spot.scrollIntoView({behavior: "smooth", block: "center"});
+  });
+
+  form.querySelectorAll("[name=targets]").forEach(function (x) { x.addEventListener("change", update); });
+  document.querySelectorAll("[data-add]").forEach(function (b) {
+    b.addEventListener("click", function () { addPerson(b.dataset.add); });
+  });
+  form.addEventListener("click", function (e) {
+    if (!e.target.matches("[data-remove]")) return;
+    var row = e.target.closest(".person"), kind = row.parentNode.id === "children" ? "child" : "parent";
+    row.remove();
+    renumber(kind);
+  });
+
   // 한 번만 보내고 바로 대기 화면을 띄운다 (여러 번 눌려 요청이 겹치는 것 방지)
-  document.querySelector("form").addEventListener("submit", function (e) {
+  form.addEventListener("submit", function (e) {
     if (this.dataset.sent) { e.preventDefault(); return; }
     this.dataset.sent = "1";
     this.querySelector("button[type=submit]").disabled = true;
@@ -52,10 +207,11 @@
   });
   // 뒤로 가기로 돌아왔을 때 다시 누를 수 있게
   window.addEventListener("pageshow", function () {
-    var f = document.querySelector("form");
-    if (f) { delete f.dataset.sent; f.querySelector("button[type=submit]").disabled = false; }
+    delete form.dataset.sent;
+    update();
     document.getElementById("loading").hidden = true;
   });
+  update();
 </script>
 {% endif %}
 {% endblock %}

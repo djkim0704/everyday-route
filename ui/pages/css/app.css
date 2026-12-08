@@ -15,7 +15,9 @@ a { color: inherit; text-decoration: none; }
 .row { display: flex; gap: 8px; }
 .input, select { width: 100%; height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); padding: 0 14px; font-size: 15px; font-family: inherit; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip input { display: none; }
+/* 입력은 안 보이게만 둔다 (display: none 이면 필수 칸이 비었을 때 브라우저가 안내를 못 띄워 전송이 조용히 막힘) */
+.chip { position: relative; }
+.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .chip span { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; font-size: 13px; background: #fff; cursor: pointer; }
 .chip input:checked + span { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); font-weight: 600; }
 .foot { position: fixed; left: 0; right: 0; bottom: 0; }
@@ -140,3 +142,23 @@ a { color: inherit; text-decoration: none; }
 .msvc { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 8px 0; border-top: 1px solid var(--line); }
 .msvc span { margin-left: auto; font-size: 11px; color: var(--mute); }
 .map-extra details { margin-top: 12px; font-size: 13px; } .map-extra summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+
+/* 입력 트리: 받는 사람을 고르면 가지가 열린다 */
+.label-sub { font-weight: 400; color: var(--mute); font-size: 12px; margin-left: 4px; }
+fieldset { border: 0; min-width: 0; }
+fieldset[hidden] { display: none; }
+.tree { margin: 16px 0 0 8px; padding: 2px 0 4px 16px; border-left: 2px solid var(--brand-soft); position: relative; }
+.tree::before { content: ""; position: absolute; left: -2px; top: -16px; height: 16px; border-left: 2px solid var(--brand-soft); }
+.tree-title { font-size: 15px; font-weight: 700; color: var(--brand); margin-bottom: -6px; }
+.tree.home .tree-title { color: var(--ink); }
+.person { background: var(--bg); border-radius: 12px; padding: 10px 12px; margin: 14px 0 8px; }
+.person .input, .person select { background: #fff; }
+.person-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; }
+.person .row { align-items: center; }
+.person .row .chip span { white-space: nowrap; }
+.chips.gap { margin-top: 8px; }
+.x { border: 0; background: none; color: var(--mute); font-size: 13px; cursor: pointer; font-family: inherit; }
+.btn.line { background: #fff; color: var(--brand); border: 1px dashed var(--brand); }
+.badge.chk { background: var(--bg); color: var(--sub); }
+.form-error { color: #c62828; font-size: 13px; margin-bottom: 8px; text-align: center; }
+.need { border-radius: 12px; outline: 2px solid #f3b4b4; outline-offset: 4px; }

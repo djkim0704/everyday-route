@@ -49,14 +49,39 @@ async def _bad_profile(request: Request, exc: options.BadProfile):
     return _error(400, str(exc))
 
 
-class Profile(BaseModel):
-    """화면에서 보내는 내 상황"""
-    district: Literal["광진구", "송파구", "강동구"]
+class Me(BaseModel):
+    """나 (받는 사람에 '나'를 골랐을 때)"""
     age: int = Field(ge=0, le=120)
     sex: Literal["M", "F"] | None = None
+    work: str | None = None      # options.WORK
+    codes: list[str] = []        # options.SELF_CODES
+
+
+class Child(BaseModel):
+    age: int | None = Field(default=None, ge=0, le=40)   # None = 태어날 아이
+    disabled: bool = False
+
+
+class Parent(BaseModel):
+    age: int = Field(ge=30, le=120)
+    together: bool = False       # 같이 사는지
+    disabled: bool = False
+    care: bool = False           # 장기요양 등급
+
+
+class Profile(BaseModel):
+    """화면에서 보내는 내 상황 (입력 트리: 사는 곳 → 받는 사람 → 고른 사람마다 → 우리 집). 자세한 건 options.py"""
+    district: Literal["광진구", "송파구", "강동구"]
+    targets: list[Literal["self", "child", "parent"]] = Field(min_length=1)
+    me: Me | None = None
+    children: list[Child] = Field(default=[], max_length=8)
+    parents: list[Parent] = Field(default=[], max_length=4)
+    spouse: bool | None = None
+    kids: str | None = None       # 자녀를 안 골랐을 때 자녀 수 (options.KIDS)
+    pregnancy: str | None = None  # options.PREGNANCY
     income: str | None = None
-    codes: list[str] = []
-    extra: dict[str, str] = {}   # 추가 질문의 답 {질문 key: 선택 key} (options.QUESTIONS)
+    codes: list[str] = []         # 우리 집 해당 (options.HOUSE_CODES)
+    extra: dict[str, str] = {}    # 집 · 추가 질문의 답 {질문 key: 선택 key} (options.QUESTIONS)
 
 
 class ResultsIn(Profile):

@@ -57,14 +57,14 @@
 {% endif %}
 
 {% for g in groups %}
-<div class="group"><i class="dot {{ g.tone }}"></i>{{ g.title }} · {{ g.items|length }}</div>
+<div class="group">{{ g.title }} · {{ g.items|length }}</div>
 {% for i in g.items %}
 <a class="card" href="{% url 'detail' i.id %}?job={{ data.job_id }}">
   <div class="name">{{ i.name }}</div>
   <div class="org">{{ i.org }}</div>
   <div class="why">{{ i.reason }}</div>
   <div class="meta">
-    <span class="badge {{ g.tone }}">{{ g.key }}</span>
+    <span class="badge {{ i.tone }}">{{ i.verdict }}</span>
     {% if i.support_type %}<span class="badge">{{ i.support_type }}</span>{% endif %}
     {% if i.is_local %}<span class="badge">서울·우리 구</span>{% endif %}
   </div>
@@ -87,6 +87,6 @@
 </details>
 {% endif %}
 {% if running %}<div class="more"><div class="spinner sm"></div>{{ data.searched }}개 중 {{ data.judged }}개 확인함 · 결과가 생기는 대로 붙어요</div>{% endif %}
-<div class="note">조건으로 거른 {{ data.searched }}개를 AI(Haiku)가 지원대상·선정기준 글에서 뽑은 조건(나이 · 소득 · 가구 등)을 정해진 규칙으로 판정했어요. 해당 안 됨 {{ count_no }}개는 맨 아래에 접어 뒀어요. 최종 대상 여부는 담당 기관에서 결정해요.</div>
+<div class="note">조건으로 거른 {{ data.searched }}개를 AI(Haiku)가 지원대상·선정기준 글에서 뽑은 받는 사람과 조건(나이 · 소득 · 가구 등)으로, 받는 사람마다 정해진 규칙으로 판정했어요. 해당 안 됨 {{ count_no }}개는 맨 아래에 접어 뒀어요.{% if data.other_target %} 고르지 않은 사람 대상 {{ data.other_target }}개는 뺐어요.{% endif %} 최종 대상 여부는 담당 기관에서 결정해요.</div>
 {% endif %}
 </div>

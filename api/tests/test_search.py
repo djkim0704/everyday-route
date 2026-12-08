@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app import options, search  # noqa: E402
 from api.app.main import Profile  # noqa: E402
 
-ME = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404"]}
+ME = {"district": "광진구", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []}, "spouse": False, "kids": "none"}
 
 
 def _service(i, org="서울특별시 광진구", kind="시군구"):
@@ -32,6 +32,23 @@ class RunTest(unittest.TestCase):
         services = [_service(1, org="보건복지부", kind="중앙행정기관"), _service(2), _service(3)]
         conds = {"S001": {"JA0110": 0}, "S002": {"JA0110": 0}, "S003": {"JA0110": 65}}
         self.assertEqual([s["서비스ID"] for s in search.run(ME, services, conds)], ["S002", "S001"])
+
+    def test_child_age_code_matches_child(self):
+        """나이 코드 0~6 은 고른 자녀가 맞으면 통과 (부모 나이와만 비교하면 빠진다)"""
+        services, conds = [_service(1)], {"S001": {"JA0110": 0, "JA0111": 6}}
+        self.assertEqual(search.run(ME, services, conds), [])
+        parent = {**ME, "targets": ["self", "child"], "children": [{"age": 3}]}
+        self.assertEqual(len(search.run(parent, services, conds)), 1)
+        unborn = {**ME, "targets": ["child"], "me": None, "children": [{"age": None}]}
+        self.assertEqual(len(search.run(unborn, services, conds)), 1)
+
+
+class CheckTest(unittest.TestCase):
+    def test_chosen_target_needs_info(self):
+        for bad in ({"targets": []}, {"targets": ["child"]}, {"targets": ["self"], "me": None},
+                    {"me": {"age": 3, "work": "astronaut"}}, {"codes": ["JA0404"]}, {"kids": "seven"}):
+            with self.assertRaises(options.BadProfile):
+                options.check({**ME, **bad})
 
 
 class BenchCasesTest(unittest.TestCase):

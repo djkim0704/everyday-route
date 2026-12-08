@@ -17,6 +17,7 @@
     <span class="badge {% if trace.verdict == '해당' %}ok{% elif trace.verdict == '아마 해당' %}maybe{% elif trace.verdict == '확인 필요' %}check{% else %}no{% endif %}">{{ trace.verdict }}</span>
   </div>
   <div class="trace-reason">{{ trace.reason }}</div>
+  <div class="hint">받는 사람: {{ trace.for }}{% if trace.person and trace.person != trace.for %} · {{ trace.person }} 기준으로 판정{% endif %}</div>
 
   <div class="step"><span class="n">1</span>원문 <span class="src">지원대상 · 선정기준</span></div>
   <div class="raw">{{ trace.target|default:"-" }}{% if trace.criteria %}<hr>{{ trace.criteria }}{% endif %}</div>
