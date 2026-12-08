@@ -175,6 +175,8 @@ def _first_filter(me, services, conds):
 FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))
 JUDGE_CHUNK = int(os.environ.get("JUDGE_CHUNK", "20"))
 JUDGE_PARALLEL = int(os.environ.get("JUDGE_PARALLEL", "12"))
+# 조건 뽑기 묶음: 작게 나눠 동시에 돌려서 뽑히는 대로 결과가 차례로 뜨게 한다 (묶음이 크면 한 묶음 출력이 길어 늦게 뜸)
+EXTRACT_CHUNK = int(os.environ.get("EXTRACT_CHUNK", "5"))
 VERDICT_ORDER = {"해당": 0, "아마 해당": 1, "확인 필요": 2, "해당 안 됨": 3}
 NO_RESULT = "판단 결과를 받지 못했어요."   # 실패한 묶음의 서비스에 붙는 이유 (bench 가 비교에서 뺄 때도 씀)
 
@@ -378,7 +380,7 @@ class ExtractJudging(Judging):
     """기본 흐름: 조건 뽑기는 LLM, 판정은 룰 (api/judge.py).
 
     1. 거른 서비스마다 글 해시로 저장소(api/cache.py)를 찾는다 → 있으면 바로 판정
-    2. 없는 것만(글이 같은 것은 하나로) 묶음으로 ai.extract 에 보내고, 받은 조건을 다듬어(extract.normalize)
+    2. 없는 것만(글이 같은 것은 하나로) EXTRACT_CHUNK(5)개씩 묶어 ai.extract 에 보내고, 받은 조건을 다듬어(extract.normalize)
        저장한 뒤 판정한다. 묶음 순서 · 동시 실행 · 빠뜨린 것 다시 묻기는 Judging 과 같다
     3. 끝내 못 뽑은 것은 정규식 뽑기(extract.extract)로 판정하고 저장하지 않는다 (fallback)
     판정이 룰이라 추가 질문에 답하면 저장된 조건으로 전부 바로 다시 판정한다.
@@ -402,7 +404,8 @@ class ExtractJudging(Judging):
                 self.waiting.setdefault(k, []).append(s)
         self.keys = keys
         todo = [group[0] for group in self.waiting.values()]
-        self.chunks = _split(todo, FIRST_CHUNK if kw.get("first") is None else kw["first"], kw.get("size") or JUDGE_CHUNK)
+        size = kw.get("size") or EXTRACT_CHUNK
+        self.chunks = _split(todo, size if kw.get("first") is None else kw["first"], size)
         if self.cache_hits:
             self.first_at = time.monotonic()           # 저장된 조건으로 판정한 결과는 바로 보인다
         if not self.chunks:

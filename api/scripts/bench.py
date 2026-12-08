@@ -35,8 +35,10 @@ def _config(args) -> dict:
     """이번 실행의 설정 (안 준 값은 api 기본값으로 채워 기록)"""
     if args.mode == "rules":
         return {"mode": "rules"}
-    return {"mode": args.mode, "cache": args.cache, "first": selectors.FIRST_CHUNK if args.first is None else args.first,
-            "chunk": args.chunk or selectors.JUDGE_CHUNK, "parallel": args.parallel or selectors.JUDGE_PARALLEL,
+    chunk = args.chunk or (selectors.EXTRACT_CHUNK if args.mode == "llm" else selectors.JUDGE_CHUNK)
+    first = args.first if args.first is not None else (chunk if args.mode == "llm" else selectors.FIRST_CHUNK)
+    return {"mode": args.mode, "cache": args.cache, "first": first,
+            "chunk": chunk, "parallel": args.parallel or selectors.JUDGE_PARALLEL,
             "model": args.model or ai.MODEL, "effort": args.effort or ai.EFFORT}
 
 
