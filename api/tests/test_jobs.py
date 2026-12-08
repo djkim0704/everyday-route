@@ -1,8 +1,7 @@
-"""판정 작업(jobs) · 저장소 · LLM 결과 다듬기 테스트. ai.extract 를 가짜로 바꾸고 저장소는 임시 파일이라 AI · 데이터 없이 돈다."""
+"""판정 작업(jobs) · 저장소 · LLM 결과 다듬기 테스트. ai.extract 를 가짜로 바꾸고 저장소는 메모리라 AI · 데이터 없이 돈다."""
 import asyncio
 import json
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -39,10 +38,9 @@ class Calls:
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
         services = [_service(i) for i in range(12)] + [_service(20, "같은 글"), _service(21, "같은 글")]
-        self.patches = [mock.patch.object(cache, "PATH", Path(self.tmp.name) / "c.db"),
-                        mock.patch.object(store, "services", services),
+        cache.clear()
+        self.patches = [mock.patch.object(store, "services", services),
                         mock.patch.object(store, "by_id", {s["서비스ID"]: s for s in services}),
                         mock.patch.object(store, "conditions", {s["서비스ID"]: {"JA0110": 0, "JA0111": 120} for s in services})]
         for p in self.patches:
@@ -51,7 +49,6 @@ class Base(unittest.TestCase):
     def tearDown(self):
         for p in self.patches:
             p.stop()
-        self.tmp.cleanup()
 
     def run_job(self, fake, profile=PROFILE, **kw):
         with mock.patch.object(ai, "extract", fake):

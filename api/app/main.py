@@ -3,7 +3,6 @@
 에러는 {"error": "메시지"} + 4xx/5xx.
 실행: uvicorn api.app.main:app --port 8001 --reload   (프로젝트 폴더에서, 보통 ./dev.sh up)
 """
-from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -11,17 +10,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import detail, jobs, options, places, store
+from api.app import detail, jobs, options, places
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """서버가 뜰 때 data/app.db 를 메모리에 올린다"""
-    store.load()
-    yield
-
-
-app = FastAPI(title="지원금 찾기 api", lifespan=lifespan)
+app = FastAPI(title="지원금 찾기 api")
 
 
 def _error(status: int, message: str) -> JSONResponse:

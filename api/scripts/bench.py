@@ -119,7 +119,6 @@ async def main() -> None:
     p.add_argument("--save-baseline", action="store_true", help="이번 결과를 기준 결과로 저장 (비교는 안 함)")
     args = p.parse_args()
 
-    store.load()
     cases = json.loads((BENCH / "cases.json").read_text())
     if args.cases:
         want = set(args.cases.split(","))

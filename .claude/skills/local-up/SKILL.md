@@ -21,7 +21,7 @@ Docker 없이 맥의 `claude` 로그인 그대로 띄운다. 명령은 프로젝
 3. 사용자에게 화면 주소 http://127.0.0.1:8000 을 준다.
 
 ## 알아 둘 것
-- api 는 `--reload` 라 `api/*.py` 를 고치면 저절로 다시 뜬다. 단 **`data/app.db` 를 새로 만들었으면 `./dev.sh restart`** (DB 는 시작할 때 한 번만 읽는다).
+- api 는 `--reload` 라 `api/*.py` 를 고치면 저절로 다시 뜬다.
 - api 가 다시 뜨면 메모리에 있던 판단 작업이 사라진다. 결과 화면은 404 를 받으면 새로고침해서 다시 시작하니 그대로 두면 된다.
 - 결과 화면이 "You've hit your 5-hour limit" 를 보이면 claude 사용 한도다. 서버 문제가 아니니 재시작하지 말고 풀리는 시각을 알린다.
 - Docker 로 띄우려면 `docker compose up --build` (`.env` 의 `CLAUDE_CODE_OAUTH_TOKEN` 필요). 사용자가 Docker 를 말할 때만.

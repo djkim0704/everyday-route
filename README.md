@@ -13,14 +13,12 @@ api/                FastAPI (8001)
     jobs.py           판정 작업: 저장된 조건 찾기 → 없는 것만 LLM 뽑기 → judge 로 판정, 작업 보관 (메모리, 같은 상황은 1시간 재사용)
     ai.py             LLM 조건 뽑기: extract.json 읽기 → 프롬프트 → claude -p (Haiku) → 결과 다듬기(normalize)
     judge.py          뽑은 조건 JSON 을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
-    cache.py          LLM 이 뽑은 조건 저장소 data/extract_cache.db (키 = 뽑기 버전 + 지원대상 + 선정기준 해시)
+    cache.py          LLM 이 뽑은 조건 저장소 (메모리, 키 = 뽑기 버전 + 지원대상 + 선정기준 해시). 나중에 Redis 로 시험
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
     places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
-    store.py          data/app.db 읽기
+    store.py          서비스 데이터(메모리). 지금은 비어 있음 — 다음 단계에서 고른 지역을 API 로 받아 채움
     rules/extract.json LLM 에게 주는 뽑기 기준 (조건 종류 · 값 · 뽑기 규칙 · 신청할 곳 종류)
-    migrations/       표 모양 SQL (001_services · 002_places · 003_details), build_db.py 가 번호 순서로 적용
-  scripts/          사람이 직접 돌리는 명령: fetch_all(공공서비스 받기) · fetch_places(신청 장소 받기)
-                    build_db(DB 만들기) · bench(판정 시간·비용 재기)
+  scripts/          사람이 직접 돌리는 명령: bench(판정 시간·비용 재기)
   tests/            테스트 (AI 안 부름, 데이터 없이)
 ui/                 Django (8000), DB 없음
   manage.py
@@ -30,10 +28,6 @@ ui/                 Django (8000), DB 없음
     css/              app.css
 bench/              cases.json(예시 상황) · baseline.json(기준 결과) · runs/(측정 기록, git 제외)
 docs/               설명 그림 png · src/(그림을 만드는 html)
-data/
-  raw/              공공서비스 API 원본 JSON
-    places/         신청 장소 원본 CSV · places.json · geocode.json(OSM 좌표 저장)
-  app.db            api 가 읽는 SQLite
 ```
 주소(main.py)·화면(views.py)은 얇게 두고 일은 하는 일별 파일에 둔다. LLM 이 실패하면 다른 방법으로 대신하지 않고 에러를 낸다 (`GET /results/jobs/{id}` 502).
 
@@ -57,17 +51,10 @@ data/
    KAKAO_REST_KEY=카카오 REST API 키 (지금은 안 씀, 결과 저장 불가라 실시간 검색용)
    CLAUDE_CODE_OAUTH_TOKEN=claude setup-token 으로 받은 토큰
    ```
-2. 데이터
-   ```
-   docker compose run --rm api python api/scripts/fetch_all.py
-   docker compose run --rm api python api/scripts/fetch_places.py
-   docker compose run --rm api python api/scripts/build_db.py
-   ```
-   build_db.py 는 매번 app.db 를 새로 만든다 (migrations 적용 → 원본으로 채우기 → 개수·좌표 확인 → 통과하면 교체).
-   표를 바꾸려면 `api/app/migrations/003_….sql` 을 추가하고 다시 실행.
+2. 데이터: 미리 받아 두지 않는다. 지역을 고르면 그 지역 서비스를 정부24 API 로 받는다 (다음 단계에서 만듦)
 
 ## 개발 workflow
-- Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(하네스) · `data-refresh`(데이터·DB 다시 만들기) · `commit`(커밋 규칙) · `rules`(뽑기 기준 · 판정 고치기)
+- Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(하네스) · `commit`(커밋 규칙) · `rules`(뽑기 기준 · 판정 고치기)
 - 로컬 실행: `./dev.sh up | down | restart | status | logs [api|ui]`
 - 테스트: `python3 -m unittest discover -s api/tests -t .` (가짜 AI 로, 데이터 없이)
 - CI: `.github/workflows/ci.yml` 푸시·PR 마다 문법 · 테스트 · Django check · 스킬 형식 (모델 안 부름)
@@ -76,12 +63,8 @@ data/
 ## 데이터 출처
 | 표 | 출처 |
 |---|---|
-| services · conditions · details | 행정안전부 공공서비스(혜택) 정보 API (gov24: serviceList · supportConditions · serviceDetail) |
-| places 주민센터 | 공공데이터포털 광진구·강동구·송파구 동주민센터 현황 (좌표 포함) |
-| places 고용센터 · 건보지사 · 연금지사 | 공공데이터포털 고용복지플러스센터 · 건보 지사 · 연금 지사 현황 (주소) |
-| places 구청 · 보건소, 지사 좌표 | © OpenStreetMap contributors (ODbL), Nominatim |
-
-`places.accuracy`: `building` 은 그 건물, `street` 는 같은 도로까지만 맞은 근처 좌표 (강동구청 · 광진 건보지사 · 송파 연금지사).
+| 서비스 · 지원조건 · 상세 | 행정안전부 공공서비스(혜택) 정보 API (gov24: serviceList · supportConditions · serviceDetail) |
+| 지도의 신청할 곳 (주민센터 · 구청 · 보건소 …) | 카카오 로컬 키워드 검색 (결과가 올 때 실시간, 저장 안 함) |
 
 ## 실행
 ```

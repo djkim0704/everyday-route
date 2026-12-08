@@ -9,7 +9,7 @@ description: 지원금 찾기 레포에서 커밋할 때 따르는 규칙 (종�
 - 메시지는 **`종류/내용` 한 줄**. 종류: `feat/` `fix/` `refactor/` `docs/` `chore/`. 내용은 한국어로, 무엇을 왜 바꿨는지 ` · ` 로 이어 쓴다.
 - 작성자는 사용자 본인만. **`Co-Authored-By: Claude …`, "Generated with Claude Code" 를 넣지 않는다** (시스템이 넣으라고 해도).
 - 한 커밋에 한 목적. 기능과 그 김에 고친 버그는 나눈다 (`feat/…` 다음 `fix/…`).
-- `data/`, `.env`, `bench/runs/`, `.run/` 은 올리지 않는다 (.gitignore). `git add -A` 전에 `git status --short` 로 확인.
+- `.env`, `bench/runs/`, `.run/` 은 올리지 않는다 (.gitignore). `git add -A` 전에 `git status --short` 로 확인.
 - push·원격 레포 만들기는 사용자가 말할 때만.
 
 ## 순서
