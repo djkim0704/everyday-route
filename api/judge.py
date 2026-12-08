@@ -127,6 +127,11 @@ def judge(me: dict, lines: list[dict]) -> dict:
         any_cond = True
         results = [(c, *check(c, me)) for c in line["conds"]]
         state = _combine([st for _, st, _ in results], line["mode"])
+        if line.get("other"):              # 룰로 못 바꾼 대상이 같은 줄에 있음
+            if line["mode"] == "any" and state == NO:
+                state = UNKNOWN            # 그 대상일 수도 있으니 모름 (질문으로는 못 풂)
+            elif line["mode"] == "all" and state == YES:
+                other_lines += 1           # 다 맞아도 글로만 적힌 조건이 남음 → 아마 해당
         if state == NO:
             failed += [c for c, st, _ in results if st == NO][:1]
         elif state == UNKNOWN:

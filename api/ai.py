@@ -122,8 +122,8 @@ def _extract_schema() -> str:
         "min_months": {"type": "integer"}, "area": {"type": "string"}}, "required": ["type"]}
     line = {"type": "object", "properties": {
         "text": {"type": "string"}, "mode": {"type": "string", "enum": ["any", "all"]},
-        "preferential": {"type": "boolean"}, "open": {"type": "boolean"},
-        "conds": {"type": "array", "items": cond}}, "required": ["text", "mode", "preferential", "open", "conds"]}
+        "preferential": {"type": "boolean"}, "open": {"type": "boolean"}, "other": {"type": "boolean"},
+        "conds": {"type": "array", "items": cond}}, "required": ["text", "mode", "preferential", "open", "other", "conds"]}
     return json.dumps({"type": "object", "properties": {"services": {"type": "array", "items": {
         "type": "object", "properties": {"id": {"type": "string"}, "lines": {"type": "array", "items": line}},
         "required": ["id", "lines"]}}}, "required": ["services"]}, ensure_ascii=False)

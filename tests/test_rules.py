@@ -105,6 +105,16 @@ class JudgeTest(unittest.TestCase):
         r = J.judge(ME, line("만 19세~39세 청년") + line("사업 참여 의지가 있는 사람"))
         self.assertEqual(r["verdict"], J.rules()["settings"]["only_other_left"])
 
+    def test_other_in_line(self):
+        farm = {"text": "농가 및 교육 희망자", "mode": "any", "open": False, "preferential": False, "other": True,
+                "conds": [{"type": "group", "value": "farmer"}]}
+        r = J.judge(ME, [farm])
+        self.assertEqual((r["verdict"], r["missing"]), ("확인 필요", []))
+        self.assertEqual(J.judge(ME, [{**farm, "other": False}])["verdict"], "해당 안 됨")
+        youth = {"text": "청년이면서 참여 의지가 있는 자", "mode": "all", "open": False, "preferential": False, "other": True,
+                 "conds": [{"type": "age", "min": 19, "max": 39}]}
+        self.assertEqual(J.judge(ME, [youth])["verdict"], J.rules()["settings"]["only_other_left"])
+
     def test_region(self):
         self.assertEqual(self.v("광진구에 거주하는 주민")["verdict"], "해당")
         self.assertEqual(self.v("강릉시에 거주하는 주민")["verdict"], "해당 안 됨")
