@@ -56,20 +56,22 @@ async def _no_key(request: Request, exc: store.NoKey):
 class Me(BaseModel):
     """나 (받는 사람에 '나'를 골랐을 때)"""
     age: int = Field(ge=0, le=120)
-    sex: Literal["M", "F"] | None = None
+    sex: Literal["M", "F"]
     work: str = "none"           # options.WORK, 기본 일 안 함
     codes: list[str] = []        # options.SELF_CODES
 
 
 class Child(BaseModel):
     age: int | None = Field(default=None, ge=0, le=40)   # None = 태어날 아이
-    disabled: bool = False
+    work: str = "none"           # options.WORK, 만 18세 이상만 쓴다
+    codes: list[str] = []        # options.CHILD_CODES
 
 
 class Parent(BaseModel):
     age: int = Field(ge=30, le=120)
     together: bool = False       # 같이 사는지
-    disabled: bool = False
+    work: str = "none"           # options.PARENT_WORK
+    codes: list[str] = []        # options.PARENT_CODES
 
 
 class Profile(BaseModel):

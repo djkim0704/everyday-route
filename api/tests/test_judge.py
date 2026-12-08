@@ -111,7 +111,7 @@ class PeopleTest(unittest.TestCase):
     # 화면은 받는 사람을 하나만 보내지만(options.check), judge 는 사람마다 따로 보므로 여기서는 한 번에 셋을 넣어 본다
     FAMILY = {"region": "3040000", "targets": ["self", "child", "parent"],
               "me": {"age": 34, "sex": "F", "work": "worker", "codes": ["JA0328"]},
-              "children": [{"age": 4}, {"age": 9, "disabled": True}], "parents": [{"age": 72, "together": True}],
+              "children": [{"age": 4}, {"age": 9, "codes": ["JA0328"]}], "parents": [{"age": 72, "together": True}],
               "spouse": False, "income": "JA0202", "codes": []}
     UNDER_7 = {"type": "age", "max": 6}
 
@@ -128,12 +128,14 @@ class PeopleTest(unittest.TestCase):
         no_self = {**self.FAMILY, "targets": ["child"]}         # 나를 안 고르면 신청인 조건은 모름 → 거르지 않음
         self.assertEqual(J.judge(ctx(no_self, "child", 0), line("", disabled_parent))["depends"], ["other"])
 
-    def test_child_disability_and_unknown_student(self):
+    def test_child_disability_and_student(self):
         dis = {"type": "disability", "value": "disabled"}
         self.assertEqual(J.judge(ctx(self.FAMILY, "child", 1), line("장애아동", dis))["verdict"], "해당")
         self.assertEqual(J.judge(ctx(self.FAMILY, "child", 0), line("장애아동", dis))["verdict"], "해당 안 됨")
-        self.assertEqual(J.judge(ctx(self.FAMILY, "child", 1), line("재학생", {"type": "student", "value": "student"}))["depends"],
-                         ["other"])                               # 자녀 학생 여부는 묻지 않음
+        student = line("재학생", {"type": "student", "value": "student"})
+        self.assertEqual(J.judge(ctx(self.FAMILY, "child", 1), student)["verdict"], "해당")       # 만 9세 → 학교 다님
+        self.assertEqual(J.judge(ctx(self.FAMILY, "child", 0), student)["verdict"], "해당 안 됨")  # 만 4세
+        self.assertEqual(J.judge(ctx(self.FAMILY, "parent", 0), student)["verdict"], "해당 안 됨")  # 부모님: 일 안 함
 
     def test_household_codes_computed(self):
         single_parent = {"type": "household", "value": "single_parent"}

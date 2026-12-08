@@ -2,7 +2,7 @@
 {% block content %}
 <div class="top"><h1>받을 수 있는 지원금 찾기</h1></div>
 <div class="hello">누구를 위한 지원금을<br>찾을까요?</div>
-<div class="hello-sub">필수는 사는 곳 · 받는 사람 · 나이뿐이에요. 나머지는 채울수록 결과가 정확해져요.</div>
+<div class="hello-sub">필수는 사는 곳 · 받는 사람 · 나이(나는 성별도)예요. 나머지는 안 고르면 '없음'이고, 채울수록 결과가 정확해져요.</div>
 
 {% if opts %}
 <form action="{% url 'results' %}" method="post">{% csrf_token %}
@@ -28,19 +28,36 @@
   </div>
 
   <fieldset class="tree" data-for="self" hidden disabled>
-    <div class="tree-title">나</div>
+    <div class="tree-title">나 <span class="label-sub">나이 · 성별은 필수, 나머지는 안 고르면 없음</span></div>
     <div class="label">만 나이</div>
     <input class="input" type="number" name="me_age" min="0" max="120" placeholder="만 나이" required>
+    <div class="label">성별</div>
+    <div class="chips">
+      <label class="chip"><input type="radio" name="me_sex" value="M" required><span>남성</span></label>
+      <label class="chip"><input type="radio" name="me_sex" value="F"><span>여성</span></label>
+    </div>
+    <div class="label">지금 하는 일</div>
+    <div class="chips">
+      {% for k, v in opts.work.items %}
+      <label class="chip"><input type="radio" name="me_work" value="{{ k }}"{% if k == "none" %} checked{% endif %}><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+    <div class="label">해당하면</div>
+    <div class="chips">
+      {% for k, v in opts.self_codes.items %}
+      <label class="chip"><input type="checkbox" name="me_codes" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
   </fieldset>
 
   <fieldset class="tree" data-for="child" hidden disabled>
-    <div class="tree-title">자녀 <span class="label-sub">나이는 필수, 장애는 선택</span></div>
+    <div class="tree-title">자녀 <span class="label-sub">나이는 필수, 나머지는 안 고르면 없음</span></div>
     <div class="people" id="children"></div>
     <button class="btn line sm" type="button" data-add="child">+ 자녀 추가</button>
   </fieldset>
 
   <fieldset class="tree" data-for="parent" hidden disabled>
-    <div class="tree-title">부모님 <span class="label-sub">나이는 필수, 나머지는 선택</span></div>
+    <div class="tree-title">부모님 <span class="label-sub">나이는 필수, 나머지는 안 고르면 없음</span></div>
     <div class="people" id="parents"></div>
     <button class="btn line sm" type="button" data-add="parent">+ 한 분 더</button>
   </fieldset>
@@ -48,29 +65,7 @@
   {# ── 선택: 안 채우면 모름 → 거르지 않고 결과에서 그 정보별 탭으로 ── #}
   <div class="optional" data-optional hidden>
     <div class="part-title">선택 입력</div>
-    <div class="part-sub">하는 일 · 배우자 · 자녀 · 임신 · 출산은 '없음'이 기본이에요. 그 밖에 안 채운 정보는 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
-
-    <fieldset class="tree" data-for="self" hidden disabled>
-      <div class="tree-title">나</div>
-      <div class="label">성별</div>
-      <div class="chips">
-        <label class="chip"><input type="radio" name="me_sex" value="" checked><span>선택 안 함</span></label>
-        <label class="chip"><input type="radio" name="me_sex" value="M"><span>남성</span></label>
-        <label class="chip"><input type="radio" name="me_sex" value="F"><span>여성</span></label>
-      </div>
-      <div class="label">지금 하는 일</div>
-      <div class="chips">
-        {% for k, v in opts.work.items %}
-        <label class="chip"><input type="radio" name="me_work" value="{{ k }}"{% if k == "none" %} checked{% endif %}><span>{{ v }}</span></label>
-        {% endfor %}
-      </div>
-      <div class="label">해당하면</div>
-      <div class="chips">
-        {% for k, v in opts.self_codes.items %}
-        <label class="chip"><input type="checkbox" name="me_codes" value="{{ k }}"><span>{{ v }}</span></label>
-        {% endfor %}
-      </div>
-    </fieldset>
+    <div class="part-sub">배우자 · 자녀 · 임신 · 출산은 '없음'이 기본이에요. 소득 · 사는 집을 안 채우면 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
 
     <fieldset class="tree home" hidden disabled data-home>
       <div class="tree-title">우리 집</div>
@@ -125,8 +120,20 @@
         <option value="unborn">태어날 아이</option>
         {% for n in ages %}<option value="{{ n }}">만 {{ n }}세</option>{% endfor %}
       </select>
-      <label class="chip"><input type="checkbox" data-name="disabled" value="1"><span>장애 (선택)</span></label>
     </div>
+    <div class="chips gap">
+      {% for k, v in opts.child_codes.items %}
+      <label class="chip"><input type="checkbox" data-name="codes" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+    <fieldset class="sub" data-adult hidden disabled>
+      <div class="label">지금 하는 일 <span class="label-sub">만 {{ opts.child_adult }}세 이상</span></div>
+      <div class="chips">
+        {% for k, v in opts.work.items %}
+        <label class="chip"><input type="radio" data-name="work" value="{{ k }}"{% if k == "none" %} checked{% endif %}><span>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
   </div>
 </template>
 <template id="tpl-parent">
@@ -135,7 +142,18 @@
     <input class="input" type="number" data-name="age" min="30" max="120" placeholder="만 나이" required>
     <div class="chips gap">
       <label class="chip"><input type="checkbox" data-name="together" value="1"><span>같이 살아요</span></label>
-      <label class="chip"><input type="checkbox" data-name="disabled" value="1"><span>장애</span></label>
+    </div>
+    <div class="label">지금 하는 일</div>
+    <div class="chips">
+      {% for k, v in opts.parent_work.items %}
+      <label class="chip"><input type="radio" data-name="work" value="{{ k }}"{% if k == "none" %} checked{% endif %}><span>{{ v }}</span></label>
+      {% endfor %}
+    </div>
+    <div class="label">해당하면</div>
+    <div class="chips">
+      {% for k, v in opts.parent_codes.items %}
+      <label class="chip"><input type="checkbox" data-name="codes" value="{{ k }}"><span>{{ v }}</span></label>
+      {% endfor %}
     </div>
   </div>
 </template>
@@ -183,7 +201,8 @@
   }
 
   // 빠진 칸이 있으면 무엇이 빠졌는지 아래에 적고 그 칸으로 옮긴다 (브라우저 안내만으로는 칩이 잘 안 보임)
-  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", region: "시 · 군 · 구를 골라 주세요"};
+  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", me_sex: "성별을 골라 주세요",
+              region: "시 · 군 · 구를 골라 주세요"};
 
   // 사는 곳: 시도를 고르면 그 시군구로 채운다. 시군구가 없는 시도(세종 · 제주)는 시도 전체 하나
   var REGIONS = JSON.parse(document.getElementById("regions-data").textContent);
@@ -221,6 +240,15 @@
   document.querySelectorAll("[data-add]").forEach(function (b) {
     b.addEventListener("click", function () { addPerson(b.dataset.add); });
   });
+  // 자녀가 만 18세 이상이면 하는 일을 묻는다 (아래는 일 안 함으로 계산, 닫힌 칸은 보내지 않음)
+  var ADULT = {{ opts.child_adult }};
+  function adult(row) {
+    var age = row.querySelector("[data-name=age]").value;
+    show(row.querySelector("[data-adult]"), age !== "" && age !== "unborn" && +age >= ADULT);
+  }
+  form.addEventListener("change", function (e) {
+    if (e.target.matches("#children [data-name=age]")) adult(e.target.closest(".person"));
+  });
   form.addEventListener("click", function (e) {
     if (!e.target.matches("[data-remove]")) return;
     var row = e.target.closest(".person"), kind = row.parentNode.id === "children" ? "child" : "parent";
@@ -239,6 +267,7 @@
   window.addEventListener("pageshow", function () {
     delete form.dataset.sent;
     fillRegion(region.value);   // 뒤로 가기: 브라우저가 기억한 시도에 맞춰 시군구 목록을 다시 채움
+    document.querySelectorAll("#children .person").forEach(adult);
     update();
     document.getElementById("loading").hidden = true;
   });

@@ -100,10 +100,9 @@ class UnknownTest(unittest.TestCase):
         self.assertIn(options.SINGLE, h["yes"])
         self.assertNotIn(options.NO_HOUSE, h["known"])
         self.assertNotIn(options.NO_HOUSE, options.house_codes({**ME, "housing": "etc"})["known"])
-        parent = options.people({**ME, "targets": ["parent"], "parents": [{"age": 78, "disabled": True}]})["parent"][0]
-        self.assertEqual(parent["codes"], {"JA0328"})
-        self.assertNotIn("JA0330", parent["known"])                                    # 부모님 질병은 모름
-        self.assertIn("JA0313", parent["known"])                                       # 농어업인은 묻지 않으면 아님
+        parent = options.people({**ME, "targets": ["parent"], "parents": [{"age": 78, "codes": ["JA0328", "JA0313"]}]})["parent"][0]
+        self.assertEqual(parent["codes"], {"JA0328", "JA0313"})
+        self.assertTrue({"JA0330", "JA0329", "JA0320", "JA0326"} <= parent["known"])  # 병 · 보훈 · 하는 일도 안다
         h = options.house_codes({**ME, "housing": "monthly"})
         self.assertEqual((options.SINGLE in h["yes"], options.NO_HOUSE in h["yes"]), (True, True))
 
@@ -131,6 +130,15 @@ class DecideTest(unittest.TestCase):
         unborn = {**ME, "targets": ["child"], "me": None, "children": [{"age": None}]}  # 태어날 아이 → 임신 중
         self.assertEqual(self.only("JA0302", unborn), 1)
 
+    def test_child_and_parent_answers(self):
+        kids = {**ME, "targets": ["child"], "me": None, "children": [{"age": 9}, {"age": 20, "work": "jobseeker"}]}
+        self.assertEqual(self.only("JA0329", kids), 0)                                 # 보훈: 안 골랐으면 아님
+        self.assertEqual(self.only("JA0327", kids), 1)                                 # 20세 자녀 구직 중
+        young = {**kids, "children": [{"age": 15, "work": "jobseeker"}]}
+        self.assertEqual(self.only("JA0327", young), 0)                                # 18세 미만은 일 안 함
+        mom = {**ME, "targets": ["parent"], "me": None, "parents": [{"age": 70, "codes": ["JA0313"]}]}
+        self.assertEqual((self.only("JA0313", mom), self.only("JA0330", mom)), (1, 0))
+
     def test_housing_blank_unknown(self):
         self.assertEqual(self.only("JA0412"), 1)
         self.assertEqual(self.only("JA0412", {**ME, "housing": "own"}), 0)
@@ -140,7 +148,10 @@ class CheckTest(unittest.TestCase):
     def test_chosen_target_needs_info(self):
         for bad in ({"targets": []}, {"targets": ["child"]}, {"targets": ["self"], "me": None},
                     {"targets": ["self", "parent"], "parents": [{"age": 70}]},
-                    {"me": {"age": 3, "work": "astronaut"}}, {"codes": ["JA0404"]}, {"kids": "seven"}):
+                    {"me": {"age": 3, "work": "astronaut"}}, {"codes": ["JA0404"]}, {"kids": "seven"},
+                    {"me": {"age": 27}},                                                       # 나는 성별 필수
+                    {"targets": ["parent"], "parents": [{"age": 70, "work": "student"}]},      # 부모님은 학생 없음
+                    {"targets": ["child"], "children": [{"age": 5, "codes": ["JA0313"]}]}):   # 자녀는 농어업인 칸 없음
             with self.assertRaises(options.BadProfile):
                 options.check({**ME, **bad})
 

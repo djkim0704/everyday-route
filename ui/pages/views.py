@@ -47,19 +47,17 @@ def _int(value):
 
 
 def _rows(q, kind: str, limit: int) -> list[dict]:
-    """트리에서 사람마다 보낸 칸(child_0_age, child_0_disabled …)을 사람 목록으로. 나이가 없는 줄은 뺀다"""
+    """트리에서 사람마다 보낸 칸(child_0_age, child_0_work, child_0_codes …)을 사람 목록으로. 나이가 없는 줄은 뺀다"""
     out = []
     for i in range(limit):
         age = q.get(f"{kind}_{i}_age")
-        if age is None:
+        if age is None or (age != "unborn" and _int(age) is None) or (kind == "parent" and age == "unborn"):
             continue
-        if kind == "child":
-            if age == "unborn":
-                out.append({"age": None, "disabled": bool(q.get(f"child_{i}_disabled"))})
-            elif _int(age) is not None:
-                out.append({"age": _int(age), "disabled": bool(q.get(f"child_{i}_disabled"))})
-        elif _int(age) is not None:
-            out.append({"age": _int(age), **{k: bool(q.get(f"parent_{i}_{k}")) for k in ("together", "disabled")}})
+        row = {"age": None if age == "unborn" else _int(age), "work": q.get(f"{kind}_{i}_work") or "none",
+               "codes": q.getlist(f"{kind}_{i}_codes")}
+        if kind == "parent":
+            row["together"] = bool(q.get(f"parent_{i}_together"))
+        out.append(row)
     return out
 
 
@@ -68,7 +66,7 @@ def _from_form(q) -> dict:
     targets = q.getlist("targets")[:1]   # 받는 사람은 하나
     me = None
     if "self" in targets and _int(q.get("me_age")) is not None:
-        me = {"age": _int(q.get("me_age")), "sex": q.get("me_sex") or None, "work": q.get("me_work") or "none",
+        me = {"age": _int(q.get("me_age")), "sex": q.get("me_sex"), "work": q.get("me_work") or "none",
               "codes": q.getlist("me_codes")}
     return {"region": q.get("region"), "targets": targets, "me": me,
             "children": _rows(q, "child", 8) if "child" in targets else [],
@@ -83,10 +81,10 @@ def _tags(data, profile, filters):
     tags.append("배우자 있음" if profile.get("spouse") else "배우자 없음")
     if not filters:
         return tags
-    me = profile.get("me") or {}
-    if me.get("work") and me["work"] != "none":
-        tags.append(filters["work"].get(me["work"], me["work"]))
-    tags += [filters["self_codes"].get(c, c) for c in me.get("codes") or []]
+    for person in [profile.get("me") or {}] + profile.get("children", []) + profile.get("parents", []):   # 하는 일 · 해당하면
+        if person.get("work") and person["work"] != "none":
+            tags.append(filters["work"].get(person["work"], person["work"]))
+        tags += [filters["self_codes"].get(c, c) for c in person.get("codes") or []]
     if profile.get("pregnancy") and profile["pregnancy"] != "none":
         tags.append(filters["pregnancy"].get(profile["pregnancy"], ""))
     if profile.get("income"):
@@ -94,7 +92,7 @@ def _tags(data, profile, filters):
     if profile.get("housing"):
         tags.append(filters["housing"].get(profile["housing"], ""))
     tags += [filters["house_codes"].get(c, c) for c in profile.get("codes") or []]
-    return tags
+    return list(dict.fromkeys(tags))
 
 
 def _filters(data, q, filters):

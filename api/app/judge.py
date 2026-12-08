@@ -133,6 +133,8 @@ def check(c: dict, me: dict) -> str:
     if key in HOUSE_CODES:
         code = HOUSE_CODES[key]
         return (YES if code in me["house"]["yes"] else NO) if code in me["house"]["known"] else UNKNOWN
+    if key == "student.student" and person["age"] is not None and person["age"] < options.ADULT:
+        return YES if person["age"] >= 6 else NO     # 재학생: 만 6~17세는 학교에 다니는 것으로, 그 아래는 아님
     if key in PERSON_CODES:
         codes = PERSON_CODES[key] if isinstance(PERSON_CODES[key], tuple) else (PERSON_CODES[key],)
         if any(c in person["codes"] for c in codes):
