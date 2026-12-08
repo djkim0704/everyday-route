@@ -29,7 +29,8 @@ class Calls:
         self.ids += [s["id"] for s in services]
         if self.fail:
             raise RuntimeError("You've hit your 5-hour limit")
-        return {"results": [{"id": s["id"], "lines": YOUTH} for s in services if s["id"] not in self.drop],
+        return {"results": [{"id": s["id"], "lines": YOUTH, "places": ["community_center", "nope"]}
+                            for s in services if s["id"] not in self.drop],
                 "cost_usd": 0.001, "tokens_in": 10, "tokens_out": 5}
 
 
@@ -64,6 +65,7 @@ class ExtractJudgingTest(unittest.TestCase):
         job2 = self.run_job(again)
         self.assertEqual(again.ids, [])                          # 두 번째는 저장된 것만으로
         self.assertEqual((job2.status, job2.cache_hits, job2.view()["counts"]["해당"]), ("done", 14, 14))
+        self.assertEqual(job2.view()["items"][0]["places"], ["community_center"])   # 장소도 저장돼 다시 씀
 
     def test_refresh_ignores_saved(self):
         self.run_job(Calls())
@@ -93,6 +95,16 @@ class ExtractJudgingTest(unittest.TestCase):
         self.assertEqual(len(job.verdicts), 14)                  # 그래도 정규식으로 판정은 채움
         self.assertIn("실패", job.view()["error"])
         self.assertEqual(cache.stats()["saved"], 0)
+
+
+class PlacesTest(unittest.TestCase):
+    def test_normalize_places(self):
+        self.assertEqual(extract.normalize_places(["online", "nope", "online"]), ["online"])
+        self.assertEqual(extract.normalize_places([]), ["other"])
+
+    def test_find_places(self):
+        s = {"신청방법": "방문신청||온라인신청", "접수기관": "주민센터", "소관기관명": "서울특별시 광진구"}
+        self.assertEqual(extract.find_places(s), ["community_center", "online"])
 
 
 class NormalizeTest(unittest.TestCase):

@@ -3,6 +3,7 @@
 <div class="top"><a class="back" href="{% url 'index' %}">‹</a><h1>찾은 지원금</h1></div>
 {% if data %}
 {% include "_results_body.html" %}
+{% if view == 'map' %}{% include "_map.html" %}{% endif %}
 <script>
   // 판단이 끝날 때까지 1초마다 본문을 새로 받아 바꾼다
   (function poll() {
@@ -19,6 +20,7 @@
         box.innerHTML = html;
         var next = box.querySelector("#body");
         if (next) { body.replaceWith(next); } else { body.insertAdjacentHTML("beforebegin", html); body.dataset.running = ""; }
+        if (next && !next.dataset.running && window.refreshMap) window.refreshMap();   // 판정이 끝나면 지도를 다시 채움
         poll();
       }).catch(function () { poll(); });
     }, 1000);

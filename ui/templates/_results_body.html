@@ -24,10 +24,7 @@
 </div>
 
 {% if view == 'map' %}
-<div class="map-soon">
-  <div class="map-soon-title">지도는 준비 중이에요</div>
-  <div class="map-soon-sub">방문해서 신청하는 지원금을 접수하는 곳(주민센터·구청 등)별로 묶어<br>지도에 핀으로 보여 줄 예정이에요.</div>
-</div>
+<div class="map-note">{% if running %}판정 중이에요 ({{ data.judged }}/{{ data.searched }}). 끝나면 지도가 다시 채워져요.{% else %}조건이 맞을 수 있는 {{ data.items|length }}개를 신청하는 곳 기준으로 묶었어요.{% endif %}</div>
 {% else %}
 <div class="summary">
   <div class="s1">전체 공공서비스 중 조건이 맞을 수 있는 것{% if running %} (확인 중){% endif %}</div>

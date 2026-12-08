@@ -337,7 +337,8 @@ class Judging:
                 continue
             counts[v["verdict"]] += 1
             if v["verdict"] != "해당 안 됨":
-                items.append({**_summary(s), "verdict": v["verdict"], "reason": v["reason"]})
+                items.append({**_summary(s), "verdict": v["verdict"], "reason": v["reason"],
+                              "places": (self.sources.get(s["서비스ID"]) or {}).get("places") or []})
             else:
                 excluded.append({"id": s["서비스ID"], "name": s.get("서비스명"), "org": s.get("소관기관명"),
                                  "reason": v["reason"]})
@@ -390,7 +391,7 @@ class RuleJudging(Judging):
         """바로 판정한다 (AI 를 안 불러서 기다릴 게 없음)"""
         for s in self.rows:
             lines = extract.extract(s)
-            self.sources[s["서비스ID"]] = {"source": "regex", "lines": lines}
+            self.sources[s["서비스ID"]] = {"source": "regex", "lines": lines, "places": extract.find_places(s)}
             v = judge.judge(self.profile, lines)
             self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
                                            "missing": v["missing"], "perks": v["perks"]}
@@ -434,8 +435,12 @@ class ExtractJudging(Judging):
             self.first_at = self.finished_at = time.monotonic()
             self.status = "done"
 
-    def _judge(self, s: dict, lines: list, source: str, k: str = "") -> None:
-        self.sources[s["서비스ID"]] = {"source": source, "hash": k, "lines": lines}
+    def _judge(self, s: dict, data, source: str, k: str = "") -> None:
+        """뽑은 것(data = {lines, places})으로 판정하고 출처를 적어 둔다"""
+        if isinstance(data, list):                    # 예전 모양(lines 만)
+            data = {"lines": data, "places": extract.find_places(s)}
+        lines = data["lines"]
+        self.sources[s["서비스ID"]] = {"source": source, "hash": k, "lines": lines, "places": data["places"]}
         v = judge.judge(self.profile, lines)
         self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
                                        "missing": v["missing"], "perks": v["perks"]}
@@ -447,7 +452,8 @@ class ExtractJudging(Judging):
         sem = asyncio.Semaphore(self.parallel)
 
         async def ask(chunk) -> None:
-            out = await ai.extract([{"id": s["서비스ID"], "target": s.get("지원대상"), "criteria": s.get("선정기준")}
+            out = await ai.extract([{"id": s["서비스ID"], "target": s.get("지원대상"), "criteria": s.get("선정기준"),
+                                     "apply": s.get("신청방법"), "receive": s.get("접수기관"), "org": s.get("소관기관명")}
                                     for s in chunk], model=self.model, effort=self.effort)
             self.cost += out["cost_usd"]
             self.tokens_in += out["tokens_in"]
@@ -457,11 +463,11 @@ class ExtractJudging(Judging):
                 s = by_id.get(r.get("id"))
                 if s is None or s["서비스ID"] in self.verdicts:
                     continue
-                lines = extract.normalize(r.get("lines"))
+                data = {"lines": extract.normalize(r.get("lines")), "places": extract.normalize_places(r.get("places"))}
                 k = self.keys[s["서비스ID"]]
-                cache.put(k, s["서비스ID"], self.version, lines)
+                cache.put(k, s["서비스ID"], self.version, data)
                 for same in self.waiting.get(k, [s]):
-                    self._judge(same, lines, "llm", k)
+                    self._judge(same, data, "llm", k)
 
         async def one(chunk):
             async with sem:
@@ -480,9 +486,9 @@ class ExtractJudging(Judging):
                         self.omitted += sum(1 for s in missing if s["서비스ID"] not in self.verdicts)
                 for s in chunk:
                     if s["서비스ID"] not in self.verdicts:          # 끝내 못 뽑음 → 정규식으로
-                        lines = extract.extract(s)
                         for same in self.waiting.get(self.keys[s["서비스ID"]], [s]):
-                            self._judge(same, lines, "regex", self.keys[s["서비스ID"]])
+                            data = {"lines": extract.extract(same), "places": extract.find_places(same)}
+                            self._judge(same, data, "regex", self.keys[s["서비스ID"]])
                             self.fallback += 1
                 self.done_calls += 1
                 if self.first_at is None:

@@ -6,7 +6,8 @@
 """
 import json
 from django.core.cache import cache
-from django.http import Http404
+from django.conf import settings
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 
 from pages import api
@@ -85,7 +86,7 @@ def results(request):
     view = "map" if request.GET.get("view") == "map" else "list"
     base_job = request.session.pop("base_job", None)   # 추가 질문에 답한 직후 한 번만
     data, err = api.call("POST", "/results", json={**profile, "base_job": base_job})
-    ctx = {"error": err or (data and data["error"])}
+    ctx = {"error": err or (data and data["error"]), "kakao_js_key": settings.KAKAO_JS_KEY}
     if data:
         ctx.update(_body(data, profile, view))
     return render(request, "results.html", ctx)
@@ -122,6 +123,18 @@ def results_part(request):
     if err:
         return render(request, "_error.html", {"error": err})
     return render(request, "_results_body.html", {**_body(data, profile, view), "error": data["error"]})
+
+
+def results_map(request):
+    """지도 데이터(JSON): ?job= &lat= &lng= → api 가 내 주변 신청할 곳을 찾아 준다"""
+    job = request.GET.get("job", "")
+    if not _profile(request) or not job.isalnum():
+        raise Http404
+    params = {k: request.GET[k] for k in ("lat", "lng") if request.GET.get(k)}
+    data, err = api.call("GET", f"/results/jobs/{job}/map", params=params, timeout=30)
+    if err:
+        return JsonResponse({"error": err}, status=502)
+    return JsonResponse(data)
 
 
 def detail(request, benefit_id):

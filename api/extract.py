@@ -156,3 +156,17 @@ def normalize(lines: list) -> list[dict]:
         out.append({"text": str(line.get("text") or "")[:80], "mode": "all" if line.get("mode") == "all" else "any",
                     "open": bool(line.get("open")), "preferential": bool(line.get("preferential")), "conds": conds})
     return out
+
+
+def normalize_places(places) -> list[str]:
+    """LLM 이 고른 신청할 곳 종류를 extract.json places 에 있는 것만 남긴다 (없으면 other)"""
+    known = rules()["places"]["values"]
+    out = list(dict.fromkeys(p for p in places or [] if isinstance(p, str) and p in known))
+    return out or ["other"]
+
+
+def find_places(service: dict) -> list[str]:
+    """LLM 없이 신청방법 · 접수기관 글에서 단어로 신청할 곳 종류를 찾는다 (LLM 실패 · 정규식 모드)"""
+    text = " ".join(service.get(f) or "" for f in rules()["place_fields"])
+    found = [k for k, v in rules()["places"]["values"].items() if any(w in text for w in v["words"])]
+    return normalize_places(found)

@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api import jobs, selectors, store
+from api import jobs, places, selectors, store
 
 
 @asynccontextmanager
@@ -91,6 +91,20 @@ def result_job(job_id: str):
     if job is None:
         raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
     return {"job_id": job_id, **job.view()}
+
+
+@app.get("/results/jobs/{job_id}/map")
+def result_map(job_id: str, lat: float | None = None, lng: float | None = None):
+    """지도: 내 위치(lat · lng, 없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩"""
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
+    try:
+        return places.map_get(job.view()["items"], job.profile["district"], lat, lng)
+    except places.NoKey as e:
+        return _error(503, str(e))
+    except Exception:  # noqa: BLE001 — 카카오 검색 오류
+        return _error(502, "주변 기관을 찾지 못했어요 (카카오 검색 오류)")
 
 
 @app.get("/results/jobs/{job_id}/{benefit_id}")

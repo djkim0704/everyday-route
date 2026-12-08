@@ -108,9 +108,10 @@ def _extract_system() -> str:
         fields = " · ".join(f"{f}: {d}" for f, d in c["fields"].items())
         words = " · ".join(f"{v}({', '.join(w['words'])})" for v, w in c.get("words", {}).items())
         kinds.append(f"- {t} ({c['label']}): {fields}" + (f"\n    value 값: {words}" if words else ""))
+    places = " · ".join(f"{k}({v['label']})" for k, v in r["places"]["values"].items())
     rules = "\n".join(f"- {x}" for x in r["llm"]["rules"])
     return ("너는 한국 공공서비스 글에서 신청 자격 조건을 뽑는 도구다. 자격을 판단하지 말고 조건만 구조로 옮긴다.\n\n"
-            f"규칙:\n{rules}\n\n조건 종류 (type):\n" + "\n".join(kinds))
+            f"규칙:\n{rules}\n\n조건 종류 (type):\n" + "\n".join(kinds) + f"\n\n신청할 곳 종류 (places): {places}")
 
 
 def _extract_schema() -> str:
@@ -125,8 +126,9 @@ def _extract_schema() -> str:
         "preferential": {"type": "boolean"}, "open": {"type": "boolean"},
         "conds": {"type": "array", "items": cond}}, "required": ["text", "mode", "preferential", "open", "conds"]}
     return json.dumps({"type": "object", "properties": {"services": {"type": "array", "items": {
-        "type": "object", "properties": {"id": {"type": "string"}, "lines": {"type": "array", "items": line}},
-        "required": ["id", "lines"]}}}, "required": ["services"]}, ensure_ascii=False)
+        "type": "object", "properties": {"id": {"type": "string"}, "lines": {"type": "array", "items": line},
+                                         "places": {"type": "array", "items": {"type": "string", "enum": list(_rules.rules()["places"]["values"])}}},
+        "required": ["id", "lines", "places"]}}}, "required": ["services"]}, ensure_ascii=False)
 
 
 def extract_version() -> str:
@@ -136,9 +138,10 @@ def extract_version() -> str:
 
 async def extract(services: list[dict], *, model: str | None = None, effort: str | None = None) -> dict:
     """서비스 묶음의 지원대상 · 선정기준 글에서 조건을 뽑는다 (판정은 안 함).
-    services: [{id, target, criteria}]
-    돌려주는 값: {results: [{id, lines}], cost_usd, tokens_in, tokens_out} — lines 는 다듬기 전 그대로"""
+    services: [{id, target, criteria, apply, receive, org}]
+    돌려주는 값: {results: [{id, lines, places}], cost_usd, tokens_in, tokens_out} — 다듬기 전 그대로"""
     prompt = "\n".join(f"- id: {s['id']}\n  지원대상: {s.get('target') or '-'}\n  선정기준: {s.get('criteria') or '-'}"
+                        f"\n  신청방법: {s.get('apply') or '-'}\n  접수기관: {s.get('receive') or '-'}\n  소관기관: {s.get('org') or '-'}"
                         for s in services)
     data = await _run(_extract_system(), _extract_schema(), prompt, model, effort)
     return {"results": (data.get("structured_output") or {}).get("services", []), **_usage(data)}
