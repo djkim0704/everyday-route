@@ -204,10 +204,10 @@ def income_fits(income_max: int | None) -> list[str]:
 
 def explain(me: dict, lines: list[dict]) -> list[dict]:
     """판정 과정 (화면에서 보기용): 줄마다 무엇으로 보고 조건마다 충족/불충족/모름인지.
-    [{text, kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state}]}]"""
+    [{text, reason(LLM 이 이렇게 옮긴 이유), kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state}]}]"""
     out = []
     for line in lines:
-        item = {"text": line.get("text", ""), "conds": [], "state": None}
+        item = {"text": line.get("text", ""), "reason": line.get("reason", ""), "conds": [], "state": None}
         if line["preferential"]:
             item["kind"] = "우대"
         elif line.get("open"):

@@ -2,19 +2,10 @@
 <div id="body" data-job="{{ data.job_id }}" data-running="{{ running|yesno:'1,' }}">
 <div class="bench">
   <div class="bench-row">
-    <b>{% if running %}조건 뽑는 중{% else %}판단 끝{% endif %}</b>
-    <span>{{ data.judged }} / {{ data.searched }}개</span>
+    <b>1차로 거른 {{ data.searched }}개 중 정리된 {{ data.judged }}개로 판정</b>
+    <span>{% if data.pending %}아직 정리 안 됨 {{ data.pending }}개{% else %}모두 정리됨{% endif %}</span>
   </div>
   <div class="bar"><i style="width: {{ progress }}%"></i></div>
-  <div class="bench-grid">
-    <span>첫 결과 <b>{% if data.first_seconds is not None %}{{ data.first_seconds }}초{% else %}-{% endif %}</b></span>
-    <span>{% if running %}경과{% else %}전체{% endif %} <b>{{ data.seconds }}초</b></span>
-    <span>저장된 조건 <b>{{ data.cache_hits }}</b></span>
-    <span>AI 호출 <b>{{ data.done_calls }}/{{ data.llm_calls }}</b></span>
-    <span>비용 <b>${{ data.cost_usd }}</b></span>
-    <span>토큰 입력 <b>{{ data.tokens_in }}</b></span>
-    <span>토큰 출력 <b>{{ data.tokens_out }}</b></span>
-  </div>
 </div>
 
 <div class="tabs">
@@ -58,6 +49,6 @@
 {% endfor %}
 
 {% if running %}<div class="more"><div class="spinner sm"></div>{{ data.searched }}개 중 {{ data.judged }}개 확인함 · 결과가 생기는 대로 붙어요</div>{% endif %}
-<div class="note">조건으로 거른 {{ data.searched }}개를 AI(Haiku)가 지원대상·선정기준 글에서 뽑은 받는 사람과 조건(나이 · 소득 · 가구 등)으로, 받는 사람마다 정해진 규칙으로 판정해 맞지 않는 조건이 없는 것만 보여 드려요. 입력하지 않은 정보는 맞는 것으로 보고 '확인할 것'에 적었어요.{% if data.other_target %} 고르지 않은 사람 대상 {{ data.other_target }}개는 뺐어요.{% endif %} 최종 대상 여부는 담당 기관에서 결정해요.</div>
+<div class="note">조건으로 거른 {{ data.searched }}개를 AI(Haiku)가 지원대상·선정기준 글에서 미리 정리해 둔 받는 사람과 조건(나이 · 소득 · 가구 등)으로, 받는 사람마다 정해진 규칙으로 판정해 맞지 않는 조건이 없는 것만 보여 드려요. 입력하지 않은 정보는 맞는 것으로 보고 '확인할 것'에 적었어요.{% if data.other_target %} 고르지 않은 사람 대상 {{ data.other_target }}개는 뺐어요.{% endif %}{% if data.pending %} 아직 정리 안 된 {{ data.pending }}개는 결과에 없어요.{% endif %} 최종 대상 여부는 담당 기관에서 결정해요.</div>
 {% endif %}
 </div>

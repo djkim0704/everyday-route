@@ -3,7 +3,8 @@
 
 서비스마다 for = 혜택 받는 사람 (self · child · parent · household, extract.json people.for).
 뽑은 줄 하나 = '그리고' 하나:
-  {"text": 줄 글, "mode": "any" | "all", "open": bool, "preferential": bool, "conds": [{"type", "value" 또는 min·max 등}]}
+  {"text": 원문 근거 구절, "reason": 이렇게 옮긴 이유, "mode": "any" | "all", "open": bool, "preferential": bool,
+   "conds": [{"type", "value" 또는 min·max 등}]}
   - mode any: 줄 안 조건 중 하나만 맞으면 됨, all: 모두 맞아야 함 · open: 누구나 대상인 줄
   - conds 가 빈 줄은 조건으로 못 바꾼 글 (판정에서 '기타')
   - 사람 조건(age · disability …)의 who: applicant 면 신청하는 보호자 기준 (없으면 받는 사람 기준)
@@ -89,9 +90,9 @@ def _extract_schema() -> str:
         "min_months": {"type": "integer"}, "area": {"type": "string"},
         "who": {"type": "string", "enum": list(rules()["people"]["who"])}}, "required": ["type"]}
     line = {"type": "object", "properties": {
-        "text": {"type": "string"}, "mode": {"type": "string", "enum": ["any", "all"]},
+        "text": {"type": "string"}, "reason": {"type": "string"}, "mode": {"type": "string", "enum": ["any", "all"]},
         "preferential": {"type": "boolean"}, "open": {"type": "boolean"},
-        "conds": {"type": "array", "items": cond}}, "required": ["text", "mode", "preferential", "open", "conds"]}
+        "conds": {"type": "array", "items": cond}}, "required": ["text", "reason", "mode", "preferential", "open", "conds"]}
     return json.dumps({"type": "object", "properties": {"services": {"type": "array", "items": {
         "type": "object", "properties": {"id": {"type": "string"},
                                          "for": {"type": "string", "enum": list(rules()["people"]["for"])},
@@ -119,20 +120,23 @@ async def extract(services: list[dict], *, model: str | None = None, effort: str
 # 받은 결과 다듬기
 
 
-def normalize(lines: list) -> list[dict]:
+def normalize(lines: list, dropped: list[str] | None = None) -> list[dict]:
     """LLM 이 뽑은 줄을 다듬는다. extract.json 에 없는 종류 · 값 · 필드는 버리고,
-    필드가 하나도 안 남은 조건도 버린다 (그 줄은 conds 가 비면 판정에서 '기타').
+    필드가 하나도 안 남은 조건도 버린다 (그 줄은 conds 가 비면 판정에서 '기타'). 버린 것은 dropped 에 적는다 (검토용).
     who 는 사람 조건에서 applicant 일 때만 남긴다 (없으면 받는 사람 기준)"""
     conds_rules = rules()["conditions"]
     person_types = set(rules()["people"]["person_types"])
+    dropped = [] if dropped is None else dropped
     out = []
     for line in lines if isinstance(lines, list) else []:
         if not isinstance(line, dict):
+            dropped.append(f"줄 모양이 아님: {str(line)[:60]}")
             continue
         conds = []
         for c in line.get("conds") or []:
             spec = conds_rules.get(c.get("type")) if isinstance(c, dict) else None
             if not spec:
+                dropped.append(f"없는 조건 종류: {str(c)[:60]}")
                 continue
             kept = {"type": c["type"]}
             for f in spec["fields"]:
@@ -140,6 +144,8 @@ def normalize(lines: list) -> list[dict]:
                 if f == "value":
                     if v in spec.get("words", {}):
                         kept[f] = v
+                    elif v is not None:
+                        dropped.append(f"{c['type']} 에 없는 값: {v}")
                 elif f == "area":
                     if isinstance(v, str) and v.strip():
                         kept[f] = v.strip()
@@ -147,9 +153,12 @@ def normalize(lines: list) -> list[dict]:
                     kept[f] = int(v)
             if len(kept) > 1 and c["type"] in person_types and c.get("who") == "applicant":
                 kept["who"] = "applicant"
-            if len(kept) > 1 and kept not in conds:
+            if len(kept) == 1:
+                dropped.append(f"값 없는 조건: {str(c)[:60]}")
+            elif kept not in conds:
                 conds.append(kept)
-        out.append({"text": str(line.get("text") or "")[:80], "mode": "all" if line.get("mode") == "all" else "any",
+        out.append({"text": str(line.get("text") or "")[:80], "reason": str(line.get("reason") or "")[:200],
+                    "mode": "all" if line.get("mode") == "all" else "any",
                     "open": bool(line.get("open")), "preferential": bool(line.get("preferential")), "conds": conds})
     return out
 

@@ -113,6 +113,12 @@ async def load(region_code: str) -> list[dict]:
     return [by_id[sid] for sid in dict.fromkeys(sid for ids in lists for sid in ids)]
 
 
+async def load_all() -> list[dict]:
+    """전국 서비스 전부와 지원조건 코드 (api/scripts/prepare.py 가 앞에서부터 정리할 때). 보관 단위는 'all'"""
+    ids, _ = await asyncio.gather(_list("all", {}), _conditions())
+    return [by_id[sid] for sid in ids]
+
+
 async def service(benefit_id: str) -> dict | None:
     """서비스 하나 (받아 둔 것, 없으면 그 하나만 받음). 없는 id 면 None"""
     if benefit_id not in by_id:

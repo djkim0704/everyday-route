@@ -1,6 +1,6 @@
 {
-  "_설명": "서비스 글에서 조건을 뽑는 기준. LLM(api/app/ai.py extract)은 conditions 의 종류 · fields · words 와 llm.rules 대로 뽑고, 코드(api/app/ai.py normalize)가 이 파일에 없는 값은 버리고, for · who 를 다듬는다(who 는 applicant 일 때만 남김). 여기 있는 글이 프롬프트가 되므로 고치면 저장된 뽑기 결과는 모두 다시 뽑는다.",
-  "version": 2,
+  "_설명": "서비스 글에서 조건을 뽑는 기준. LLM(api/app/ai.py extract)은 conditions 의 종류 · fields · words 와 llm.rules 대로 뽑고, 코드(api/app/ai.py normalize)가 이 파일에 없는 값은 버리고(버린 것은 기록), for · who 를 다듬는다(who 는 applicant 일 때만 남김). 그다음 api/app/verify.py 가 근거 구절 · 숫자 · 정부24 코드와 맞는지 검토해 기록한다. 여기 있는 글이 프롬프트가 되므로 고치면 저장된 뽑기 결과는 모두 다시 뽑는다.",
+  "version": 3,
   "llm": {
     "_설명": "LLM 에게 주는 뽑기 규칙. 판정(맞다/아니다)은 시키지 않고 조건만 뽑게 한다. 바꾸면 저장된 뽑기 결과는 모두 다시 뽑는다(해시가 바뀜)",
     "rules": [
@@ -17,7 +17,8 @@
       "conditions 에 없는 종류의 요건(사업 참여 의지, 특정 시험 합격 등)은 conds 를 빈 목록으로 두고 text 만 적는다",
       "숫자는 글에 적힌 그대로 정수로: 만 나이, 기준 중위소득 %(2분의 1 → 50), 재산은 원, 거주 기간은 개월. '미만'은 하나 빼고 '초과'는 하나 더한다",
       "value 는 그 종류의 words 목록에 있는 값만 쓴다",
-      "text 는 그 줄의 근거 문구를 40자 이내로",
+      "text 는 그 줄의 근거를 원문에서 고치지 말고 그대로 옮긴 구절 (40자 이내, 줄이거나 바꿔 쓰지 않는다. 코드가 원문에 있는지 확인한다)",
+      "reason 은 그 줄을 이 conds(또는 open · 빈 conds · preferential)로 옮긴 이유를 한 문장으로",
       "places 는 신청방법 · 접수기관 · 소관기관을 보고 신청하러 갈 곳 종류를 모두 고른다. 온라인 신청이 되면 online 도 넣는다. 방문신청인데 곳이 안 적혀 있으면 소관기관이 시도 · 시군구면 community_center, 그 밖에는 other",
       "받은 모든 서비스 id 마다 결과를 하나씩 낸다"
     ]

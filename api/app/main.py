@@ -105,8 +105,8 @@ def _job(job_id: str) -> jobs.Job:
 
 @app.post("/results")
 async def results(p: Profile):
-    """고른 지역의 서비스를 받아 두고(store, 하루 보관) 조건으로 거른 뒤 판정을 시작한다.
-    바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업)"""
+    """고른 지역의 서비스를 받아 두고(store, 하루 보관) 조건으로 거른 뒤 정리된 조건(cache)으로 판정한다.
+    job_id 와 결과를 돌려준다 (같은 상황이면 1시간 동안 같은 작업). 아직 정리 안 된 서비스는 pending 개수만"""
     profile = p.model_dump()
     options.check(profile)
     job_id, job = jobs.start(profile, await store.load(profile["region"]))
@@ -115,11 +115,8 @@ async def results(p: Profile):
 
 @app.get("/results/jobs/{job_id}")
 def result_job(job_id: str):
-    """판단 작업의 지금까지 결과와 진행 상태 (status: running | done). 조건 뽑기에 실패했으면 502"""
-    job = _job(job_id)
-    if job.status == "failed":
-        return _error(502, job.view()["error"])
-    return {"job_id": job_id, **job.view()}
+    """판정 결과 (상세 · 지도에서 다시 볼 때)"""
+    return {"job_id": job_id, **_job(job_id).view()}
 
 
 @app.get("/results/jobs/{job_id}/map")
@@ -136,10 +133,10 @@ def result_map(job_id: str, lat: float | None = None, lng: float | None = None):
 
 @app.get("/results/jobs/{job_id}/{benefit_id}")
 def result_trace(job_id: str, benefit_id: str):
-    """판정 과정: 원문 → 뽑은 조건(저장됨 · LLM, 글 해시) → 조건마다 충족/불충족/모름 → 최종 판정"""
+    """판정 과정: 원문 → 정리된 조건(이유 · 코드 검토, 글 해시) → 조건마다 충족/불충족/모름 → 최종 판정"""
     t = _job(job_id).trace(benefit_id)
     if t is None:
-        raise HTTPException(404, "이 작업에서 판정한 지원금이 아닙니다 (아직 판정 중일 수 있어요)")
+        raise HTTPException(404, "이 작업에서 판정한 지원금이 아닙니다 (아직 정리 안 된 서비스일 수 있어요)")
     return t
 
 

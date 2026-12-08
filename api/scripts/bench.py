@@ -1,17 +1,13 @@
-"""판정 하네스: 예시 상황(bench/cases.json)으로 판정을 돌려 시간·호출·비용·토큰을 재고, 기준 결과와 판정을 비교한다.
+"""판정 하네스: 예시 상황(bench/cases.json)을 1차 거르기 → 정리된 조건(저장소)으로 판정하고, 기준 결과와 판정을 비교한다.
+LLM 을 부르지 않는다 (조건 정리는 api/scripts/prepare.py). 아직 정리 안 된 서비스는 pending 개수로 나온다.
 
 사용 (프로젝트 폴더에서):
-  python api/scripts/bench.py --save-baseline            지금 설정으로 돌려 기준 결과(bench/baseline.json)로 저장
-  python api/scripts/bench.py --chunk 30 --label c30      설정을 바꿔 돌리고 기준과 비교
+  python api/scripts/bench.py --label x                    돌리고 기준과 비교
+  python api/scripts/bench.py --save-baseline            기준 결과(bench/baseline.json)로 저장
   python api/scripts/bench.py --cases songpa-33-pregnant  예시 일부만
-  python api/scripts/bench.py --label x                    저장된 조건은 다시 쓰고 없는 것만 뽑기
-  python api/scripts/bench.py --cache refresh --label x    저장된 것을 안 읽고 새로 뽑기 (시간 · 비용 재기)
 
-설정: --first(첫 묶음 크기) --chunk(묶음 크기) --parallel(동시 실행 수) --model --effort. 안 주면 api 기본값.
-예시는 하나씩 차례로 돌린다 (동시에 돌리면 서로 시간에 끼어들어서).
 결과는 실행마다 bench/runs/<시각>_<label>.json 에 남는다 (git 에는 안 올림).
-기준 결과는 LLM 이 뽑은 조건으로 판정한 것이라 새로 뽑으면 100% 같지는 않다 (Haiku 뽑기가 조금씩 흔들림).
-사람이 확인한 정답으로 바꾸려면 baseline.json 의 verdicts 를 고치면 된다.
+기준 결과는 정리된 조건으로 판정한 것이다. 사람이 확인한 정답으로 바꾸려면 baseline.json 의 verdicts 를 고치면 된다.
 """
 import argparse
 import asyncio
@@ -23,29 +19,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from api.app import ai, jobs, store  # noqa: E402
+from api.app import ai, cache, jobs, store  # noqa: E402
 
 BENCH = ROOT / "bench"
 POSITIVE = {"해당"}   # 화면에 보이는 판정 (judge.YES_VERDICT)
 
 
-def _config(args) -> dict:
-    """이번 실행의 설정 (안 준 값은 api 기본값으로 채워 기록)"""
-    chunk = args.chunk or jobs.EXTRACT_CHUNK
-    return {"cache": args.cache, "first": args.first if args.first is not None else jobs.FIRST_CHUNK,
-            "chunk": chunk, "parallel": args.parallel or jobs.PARALLEL,
-            "model": args.model or ai.MODEL, "effort": args.effort or ai.EFFORT}
+def _config() -> dict:
+    """이번 실행의 설정: 뽑기 버전 · 저장소 크기"""
+    return {"extract_version": ai.extract_version(), "saved": cache.stats()["saved"]}
 
 
-async def run_case(case: dict, cfg: dict) -> dict:
-    """예시 하나를 판정하고 측정 값과 판정(id → [판정, 이유])을 돌려준다"""
-    job = jobs.Job(case["profile"], await store.load(case["profile"]["region"]), cache_mode=cfg["cache"], first=cfg["first"], size=cfg["chunk"],
-                   parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
-    await job.run()
+async def run_case(case: dict) -> dict:
+    """예시 하나를 판정하고 개수와 판정(id → [판정, 이유])을 돌려준다"""
+    services = await store.load(case["profile"]["region"])
+    started = time.monotonic()
+    job = jobs.Job(case["profile"], services)
     v = job.view()
-    metrics = {k: v.get(k) for k in ("status", "cache_hits", "searched", "llm_calls", "first_seconds", "seconds",
-                                     "cost_usd", "tokens_in", "tokens_out", "counts")}
-    return {"id": case["id"], "label": case["label"], **metrics, "errors": job.errors,
+    return {"id": case["id"], "label": case["label"], "seconds": round(time.monotonic() - started, 2),
+            **{k: v[k] for k in ("searched", "judged", "pending", "counts")},
             "verdicts": {sid: [x["verdict"], x["reason"]] for sid, x in job.verdicts.items()}}
 
 
@@ -70,22 +62,12 @@ def _name(sid: str) -> str:
 
 def report(results: list[dict], base: dict | None) -> None:
     """측정 표와 기준 비교를 출력한다"""
-    head = f"{'예시':<32} {'거름':>4} {'호출':>5} {'첫 결과':>7} {'전체':>6} {'비용':>8} {'입력tok':>8} {'출력tok':>8}  해당/안됨"
+    head = f"{'예시':<32} {'1차':>5} {'판정':>5} {'정리 안 됨':>9} {'시간':>6}  해당/안됨"
     print(head + "\n" + "-" * len(head))
     for r in results:
         c = r["counts"]
-        calls = f"{r['llm_calls']}" + (f"!{len(r['errors'])}" if r["errors"] else "")
-        first = "-" if r["first_seconds"] is None else f"{r['first_seconds']}s"
-        print(f"{r['id']:<32} {r['searched']:>4} {calls:>5} {first:>7} {r['seconds']:>5}s "
-              f"${r['cost_usd']:<7} {r['tokens_in']:>8} {r['tokens_out']:>8}  "
+        print(f"{r['id']:<32} {r['searched']:>5} {r['judged']:>5} {r['pending']:>9} {r['seconds']:>5}s  "
               f"{c['해당']}/{c['해당 안 됨']}")
-    total = lambda k: round(sum(r[k] for r in results), 4)  # noqa: E731
-    print(f"{'합계':<32} {'':>4} {'':>5} {'':>7} {total('seconds'):>5}s ${total('cost_usd'):<7} "
-          f"{total('tokens_in'):>8} {total('tokens_out'):>8}")
-    for r in results:
-        print(f"  · {r['id']} 저장된 조건 {r['cache_hits']}개 · 새로 판정 {len(r['verdicts']) - r['cache_hits']}개")
-        for e in r["errors"][:3]:
-            print(f"  ! {r['id']} 실패한 호출: {e[:200]}")
     if not base:
         return
     print("\n기준과 비교 (빠뜨림 = 기준 해당 → 지금 해당 아님)")
@@ -107,13 +89,6 @@ def report(results: list[dict], base: dict | None) -> None:
 async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cases", help="돌릴 예시 id (쉼표로), 안 주면 전부")
-    p.add_argument("--cache", choices=["use", "refresh"], default="use",
-                   help="use 저장된 조건을 씀 · refresh 저장된 것을 안 읽고 새로 뽑아 덮어씀 (뽑기 시간 · 비용을 잴 때)")
-    p.add_argument("--first", type=int)
-    p.add_argument("--chunk", type=int)
-    p.add_argument("--parallel", type=int)
-    p.add_argument("--model")
-    p.add_argument("--effort")
     p.add_argument("--label", default="run")
     p.add_argument("--baseline", default=str(BENCH / "baseline.json"))
     p.add_argument("--save-baseline", action="store_true", help="이번 결과를 기준 결과로 저장 (비교는 안 함)")
@@ -123,13 +98,13 @@ async def main() -> None:
     if args.cases:
         want = set(args.cases.split(","))
         cases = [c for c in cases if c["id"] in want]
-    cfg = _config(args)
+    cfg = _config()
     print(f"설정 {cfg}, 예시 {len(cases)}개\n")
 
     started = time.monotonic()
     results = []
     for c in cases:
-        results.append(await run_case(c, cfg))
+        results.append(await run_case(c))
         print(f"  {c['id']} 끝 ({results[-1]['seconds']}초)", flush=True)
     print(f"\n전부 {round(time.monotonic() - started, 1)}초\n")
 

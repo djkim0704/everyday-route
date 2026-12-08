@@ -1,28 +1,24 @@
 ---
 name: bench
-description: 판정 하네스(api/scripts/bench.py)를 돌려 첫 결과·전체 시간, 호출 수, 비용, 토큰을 재고 기준 결과(bench/baseline.json)와 판정을 비교한다. "느려졌나 재 봐", "벤치 돌려", "설정 바꿔서 비교", "묶음 크기·동시 실행·모델·effort 바꿔 보자", "기준 다시 만들어", 뽑기 기준 · judge.py 판정 · 1차 거르기(search.py)를 고친 뒤 결과가 달라졌는지 확인할 때 사용한다.
+description: 판정 하네스(api/scripts/bench.py)로 예시 상황(bench/cases.json)을 1차 거르기 → 정리된 조건으로 판정해 1차 수 · 판정 수 · 정리 안 된 수를 보고 기준 결과(bench/baseline.json)와 판정을 비교한다. "벤치 돌려", "기준 다시 만들어", 뽑기 기준 · judge.py 판정 · 1차 거르기(search.py) · 입력을 고친 뒤 결과가 달라졌는지 확인할 때 사용한다.
 ---
 
 # bench
 
-## 먼저 알릴 것
-- 한 번 돌리면 예시 4개에 **약 3분, $0.2** 쯤 들고 claude 사용 한도를 쓴다. 사용자가 "돌려"라고 한 게 아니면 돌리기 전에 무엇을 몇 번 돌릴지 말하고 확인받는다.
-- 예시는 차례로 돈다. 3분 넘게 걸리니 **백그라운드로** 돌리고 끝나면 결과를 읽는다.
+LLM 을 부르지 않는다. 판정은 로컬 저장소(api/app/extracted.jsonl)에 정리된 조건으로만 하고, 정리는 `api/scripts/prepare.py` 가 한다 (시간 · 비용은 prepare 가 출력).
 
-## 명령 (프로젝트 폴더에서)
+## 명령 (프로젝트 폴더에서, 키는 .env 로)
 ```
-python3 api/scripts/bench.py --label <짧은 이름> [--first N] [--chunk N] [--parallel N] [--model M] [--effort E] [--cases id1,id2]
-python3 api/scripts/bench.py --save-baseline --label baseline     # 기준 결과 다시 만들기 (사용자가 원할 때만)
+uv run --no-project --with-requirements requirements.txt --env-file .env python api/scripts/bench.py --label <짧은 이름> [--cases id1,id2]
+uv run --no-project --with-requirements requirements.txt --env-file .env python api/scripts/bench.py --save-baseline --label baseline   # 사용자가 원할 때만
 ```
-- 설정을 안 주면 api 기본값 (haiku · low · 첫 묶음 5 · 묶음 5 · 동시 12, 저장된 조건은 다시 씀 · 새로 뽑아 재려면 `--cache refresh`).
 - 예시는 `bench/cases.json` (지역은 시군구 코드, 광진 3 · 송파 1 · 강동 2). 예시를 더하면 기준에 없어 비교가 "기준에 없음"으로 나온다 → 기준 다시 만들기를 제안.
 - 실행마다 `bench/runs/<시각>_<label>.json` (git 에 안 올림).
 
 ## 결과 읽기
-- 표: 예시마다 거른 수 · 호출(`!N` 은 실패 N번) · 첫 결과 · 전체 · 비용 · 토큰 · 판정 개수.
-- `! … 실패한 호출:` 줄이 있으면 그 예시의 판정은 믿지 말 것. "5-hour limit" 면 한도이니 풀린 뒤 다시.
-- 기준 비교: **일치 %**, **빠뜨림**(기준 해당 → 지금 해당 안 됨, 가장 중요). 판정은 해당 · 해당 안 됨 두 가지 (모르는 조건은 거르지 않음). bench/baseline.json 은 예전 네 가지 판정 기록이라 지역 데이터를 붙인 뒤 다시 만든다, 새로 해당.
-- Haiku 는 같은 설정으로도 판정이 조금 흔들린다. 설정끼리 비교하기 전에 같은 설정으로 한 번 더 돌린 일치율(흔들림)을 알고 있어야 차이를 말할 수 있다. 모르면 사용자에게 그 점을 말한다.
+- 표: 예시마다 1차로 거른 수 · 판정한 수 · 정리 안 된 수 · 해당/해당 안 됨. 정리 안 된 수가 크면 판정이 덜 된 것이니 prepare 를 더 돌릴지 사용자에게 묻는다.
+- 기준 비교: **일치 %**, **빠뜨림**(기준 해당 → 지금 해당 안 됨, 가장 중요), 새로 해당. 1차 거르기가 바뀌면 둘 다 있는 서비스만 비교한다.
+- 뽑기 버전(extract.json)이 바뀌면 정리한 것이 무효라 판정 수가 0에 가까워진다 → prepare 를 다시 돌린 뒤 비교.
 
 ## 보고
-표를 그대로 붙이지 말고 기준 대비 바뀐 것만: 첫 결과 · 전체 시간 · 비용 변화, 일치율, 빠뜨림 개수와 예시 이름 몇 개. 바꾼 설정을 기본값으로 올릴지는 사용자가 정한다.
+표를 그대로 붙이지 말고 기준 대비 바뀐 것만: 1차 수 · 판정 수 변화, 일치율, 빠뜨림 개수와 예시 이름 몇 개.
