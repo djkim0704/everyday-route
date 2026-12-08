@@ -85,7 +85,7 @@ class Profile(BaseModel):
     kids: str = "none"            # 자녀를 안 골랐을 때 자녀 수 (options.KIDS), 기본 없음
     pregnancy: str = "none"       # options.PREGNANCY, 기본 없음
     income: str | None = None
-    housing: str | None = None    # 사는 집 (options.HOUSING)
+    housing: str | None = None    # 사는 집 (options.HOUSING), 필수 (없으면 options.check 가 400)
     codes: list[str] = []         # 우리 집 해당 (options.HOUSE_CODES)
 
 

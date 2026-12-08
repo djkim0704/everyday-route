@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app import ai, cache, jobs, options, store  # noqa: E402
 
 PROFILE = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []},
-           "spouse": False, "kids": "none", "income": None, "codes": []}
+           "spouse": False, "kids": "none", "income": None, "housing": "own", "codes": []}
 YOUTH = [{"text": "만 19~39세", "mode": "any", "preferential": False, "open": False,
           "conds": [{"type": "age", "min": 19, "max": 39}]}]
 

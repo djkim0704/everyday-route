@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app.main import app  # noqa: E402
 
 client = TestClient(app)
-ME = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M"}}
+ME = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M"}, "housing": "own"}
 
 
 class MainTest(unittest.TestCase):

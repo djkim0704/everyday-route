@@ -146,14 +146,17 @@ class DecideTest(unittest.TestCase):
 
 class CheckTest(unittest.TestCase):
     def test_chosen_target_needs_info(self):
+        good = {**ME, "housing": "own"}
+        options.check(good)
         for bad in ({"targets": []}, {"targets": ["child"]}, {"targets": ["self"], "me": None},
                     {"targets": ["self", "parent"], "parents": [{"age": 70}]},
                     {"me": {"age": 3, "work": "astronaut"}}, {"codes": ["JA0404"]}, {"kids": "seven"},
                     {"me": {"age": 27}},                                                       # 나는 성별 필수
+                    {"housing": None},                                                         # 사는 집 필수
                     {"targets": ["parent"], "parents": [{"age": 70, "work": "student"}]},      # 부모님은 학생 없음
                     {"targets": ["child"], "children": [{"age": 5, "codes": ["JA0313"]}]}):   # 자녀는 농어업인 칸 없음
             with self.assertRaises(options.BadProfile):
-                options.check({**ME, **bad})
+                options.check({**good, **bad})
 
 
 class BenchCasesTest(unittest.TestCase):

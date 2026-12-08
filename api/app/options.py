@@ -1,18 +1,18 @@
 """입력 화면에서 고를 수 있는 것(트리)과 화면에서 온 상황 검사, 상황 → 받는 사람별 정보.
 
 입력은 트리: 사는 곳 → 누구를 위한 지원금인지(targets: self · child · parent 중 하나) → 그 사람 정보 → 우리 집.
-필수: 사는 곳 · 받는 사람 · 그 사람 나이 (나는 성별도). 하는 일(기본 '일 안 함') · 해당하면 칸(안 고르면 아님) ·
-배우자 · 자녀 수 · 임신 · 출산(기본 '없음')은 모름 없이 늘 안다. 나머지(소득 · 사는 집)는 선택이고, 답하지 않은 것은 '모름'이다.
+필수: 사는 곳 · 받는 사람 · 그 사람 나이 (나는 성별도) · 사는 집. 하는 일(기본 '일 안 함') · 해당하면 칸(안 고르면 아님) ·
+배우자 · 자녀 수 · 임신 · 출산(기본 '없음')은 모름 없이 늘 안다. 소득만 선택이고, 답하지 않으면 '모름'이다.
 받는 사람마다 묻는 것: 나 · 부모님은 하는 일과 해당하면(장애 · 병 · 보훈 · 농어업인 · 북한이탈주민),
 자녀는 해당하면(장애 · 병 · 보훈)과 만 18세 이상만 하는 일 (18세 미만은 일 안 함으로 계산).
 코드마다 '있음(yes)'과 '아는지(known)'를 같이 들고 다닌다: known 에 없는 코드는 모름이고, 모름은 거르지 않는다
 (1차 거르기 · 판정 모두 통과, 결과에서 그 정보별 탭으로). 코드는 세 가지로 정한다:
   계산    입력으로 알 수 있는 것: 초 · 중 · 고등학생(만 나이), 1인가구 · 한부모 · 다자녀(배우자 · 자녀 수), 임신 · 출산, 나의 학생 · 구직 · 직장
   묻지 않으면 아님   특수 대상(농어업인 · 북한이탈주민 등, UNASKED_NO): 나 · 부모님은 해당하면 칸에서 고르고, 자녀는 아님
-  모름    선택 입력을 비운 것: 사는 집 → 무주택
+  모름    소득을 비운 것, 사는 집이 '그 밖에(부모님 집 등)'면 무주택
 profile: {region(지역 코드, regions.py), targets[하나], me{age, sex, work(기본 none), codes} | None, children[{age | None(태어날 아이), work, codes}],
           parents[{age, together, work, codes}], spouse(bool, 기본 없음), kids(none|one|many, 자녀를 안 골랐을 때, 기본 none),
-          pregnancy(키, 기본 none), income(JA02xx | None), housing(키 | None), codes[우리 집 해당 코드]}
+          pregnancy(키, 기본 none), income(JA02xx | None), housing(키, 필수), codes[우리 집 해당 코드]}
 """
 
 
@@ -74,6 +74,8 @@ def check(profile: dict) -> None:
         unknown = [c for c in person.get("codes") or [] if c not in codes]
         if unknown:
             raise BadProfile(f"알 수 없는 해당 항목: {', '.join(unknown)}")
+    if not profile.get("housing"):
+        raise BadProfile("사는 집을 골라 주세요")
     unknown = [c for c in profile.get("codes") or [] if c not in HOUSE_CODES]
     if unknown:
         raise BadProfile(f"알 수 없는 해당 항목: {', '.join(unknown)}")

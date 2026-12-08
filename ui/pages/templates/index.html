@@ -2,7 +2,7 @@
 {% block content %}
 <div class="top"><h1>받을 수 있는 지원금 찾기</h1></div>
 <div class="hello">누구를 위한 지원금을<br>찾을까요?</div>
-<div class="hello-sub">필수는 사는 곳 · 받는 사람 · 나이(나는 성별도)예요. 나머지는 안 고르면 '없음'이고, 채울수록 결과가 정확해져요.</div>
+<div class="hello-sub">필수는 사는 곳 · 받는 사람 · 나이(나는 성별도) · 사는 집이에요. 나머지는 안 고르면 '없음'이고, 채울수록 결과가 정확해져요.</div>
 
 {% if opts %}
 <form action="{% url 'results' %}" method="post">{% csrf_token %}
@@ -65,7 +65,7 @@
   {# ── 선택: 안 채우면 모름 → 거르지 않고 결과에서 그 정보별 탭으로 ── #}
   <div class="optional" data-optional hidden>
     <div class="part-title">선택 입력</div>
-    <div class="part-sub">배우자 · 자녀 · 임신 · 출산은 '없음'이 기본이에요. 소득 · 사는 집을 안 채우면 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
+    <div class="part-sub">배우자 · 자녀 · 임신 · 출산은 '없음'이 기본이에요. 사는 집은 필수예요. 소득을 안 채우면 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
 
     <fieldset class="tree home" hidden disabled data-home>
       <div class="tree-title">우리 집</div>
@@ -94,9 +94,9 @@
         <option value="">잘 모르겠어요</option>
         {% for k, v in opts.income.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
       </select>
-      <div class="label">사는 집</div>
-      <select name="housing">
-        <option value="">말하지 않을래요</option>
+      <div class="label">사는 집 <span class="label-sub">필수</span></div>
+      <select name="housing" required>
+        <option value="">골라 주세요</option>
         {% for k, v in opts.housing.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
       </select>
       <div class="label">해당하면</div>
@@ -201,7 +201,7 @@
   }
 
   // 빠진 칸이 있으면 무엇이 빠졌는지 아래에 적고 그 칸으로 옮긴다 (브라우저 안내만으로는 칩이 잘 안 보임)
-  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", me_sex: "성별을 골라 주세요",
+  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", me_sex: "성별을 골라 주세요", housing: "사는 집을 골라 주세요",
               region: "시 · 군 · 구를 골라 주세요"};
 
   // 사는 곳: 시도를 고르면 그 시군구로 채운다. 시군구가 없는 시도(세종 · 제주)는 시도 전체 하나
