@@ -5,8 +5,7 @@
 """
 from api.app import regions
 from api.app.options import INCOME_LABELS, house_codes, people
-
-NATIONAL = ("중앙행정기관", "공공기관")   # 어느 지역이든 받는 서비스
+from api.app.store import NATIONAL
 
 # 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y거나 모르는 코드가 있어야 통과한다.
 GROUP_TARGET = ["JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316",

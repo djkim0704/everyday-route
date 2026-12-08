@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import detail, jobs, options, places, regions
+from api.app import detail, jobs, options, places, regions, store
 
 
 app = FastAPI(title="지원금 찾기 api")
@@ -39,6 +39,18 @@ async def _validation_error(request: Request, exc: RequestValidationError):
 async def _bad_profile(request: Request, exc: options.BadProfile):
     """목록에 없는 조건 코드·소득 구간 → 400"""
     return _error(400, str(exc))
+
+
+@app.exception_handler(store.FetchError)
+async def _fetch_error(request: Request, exc: store.FetchError):
+    """정부24 API 를 받지 못함 → 502 (다른 방법으로 대신하지 않음)"""
+    return _error(502, str(exc))
+
+
+@app.exception_handler(store.NoKey)
+async def _no_key(request: Request, exc: store.NoKey):
+    """DATA_GO_KR_KEY 없음 → 503"""
+    return _error(503, str(exc))
 
 
 class Me(BaseModel):
@@ -91,8 +103,11 @@ def _job(job_id: str) -> jobs.Job:
 
 @app.post("/results")
 async def results(p: Profile):
-    """조건으로 거른 뒤 판정을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업)"""
-    job_id, job = jobs.start(p.model_dump())
+    """고른 지역의 서비스를 받아 두고(store, 하루 보관) 조건으로 거른 뒤 판정을 시작한다.
+    바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업)"""
+    profile = p.model_dump()
+    options.check(profile)
+    job_id, job = jobs.start(profile, await store.load(profile["region"]))
     return {"job_id": job_id, **job.view()}
 
 
@@ -127,9 +142,11 @@ def result_trace(job_id: str, benefit_id: str):
 
 
 @app.get("/results/{benefit_id}")
-def result(benefit_id: str):
-    """지원금 하나의 상세"""
-    b = detail.get(benefit_id=benefit_id)
-    if b is None:
+async def result(benefit_id: str):
+    """지원금 하나의 상세 (서비스 · 정부24 상세는 받아 둔 것, 없으면 그때 받음)"""
+    if not benefit_id.isdigit():
         raise HTTPException(404, "지원금을 찾을 수 없습니다")
-    return b
+    s = await store.service(benefit_id)
+    if s is None:
+        raise HTTPException(404, "지원금을 찾을 수 없습니다")
+    return detail.get(s, await store.detail(benefit_id))

@@ -38,12 +38,12 @@ class Job:
     """판정 한 번. 묶음이 끝날 때마다 결과가 쌓이고 view() 로 지금까지 결과를 본다.
     cache_mode: use(기본) · refresh(저장된 것을 안 읽고 새로 뽑아 덮어씀, bench 용)"""
 
-    def __init__(self, profile: dict, *, cache_mode: str = "use", first: int | None = None,
+    def __init__(self, profile: dict, services: list[dict], *, cache_mode: str = "use", first: int | None = None,
                  size: int | None = None, parallel: int | None = None, model: str | None = None,
                  effort: str | None = None):
         options.check(profile)
         self.profile = profile
-        self.rows = search.run(profile, store.services, store.conditions)
+        self.rows = search.run(profile, services, store.conditions)   # services: store.load(지역) 이 받아 둔 것
         self.parallel = parallel or PARALLEL
         self.model, self.effort = model, effort
         self.version = ai.extract_version()
@@ -206,14 +206,15 @@ def _clean() -> None:
         del _by_key[key]
 
 
-def start(profile: dict) -> tuple[str, Job]:
-    """판정을 시작하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것 (실패한 것은 새로)"""
+def start(profile: dict, services: list[dict]) -> tuple[str, Job]:
+    """판정을 시작하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것 (실패한 것은 새로).
+    services: 이 지역에서 볼 서비스 (store.load)"""
     _clean()
     key = hashlib.sha256(json.dumps(profile, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     jid = _by_key.get(key)
     if jid in _jobs and _jobs[jid].status != "failed":
         return jid, _jobs[jid]
-    job = Job(profile)
+    job = Job(profile, services)
     jid = uuid.uuid4().hex[:12]
     _jobs[jid], _by_key[key] = job, jid
     if job.status == "running":           # 저장된 조건만으로 다 판정했으면 돌릴 게 없다

@@ -39,7 +39,7 @@ def _config(args) -> dict:
 
 async def run_case(case: dict, cfg: dict) -> dict:
     """예시 하나를 판정하고 측정 값과 판정(id → [판정, 이유])을 돌려준다"""
-    job = jobs.Job(case["profile"], cache_mode=cfg["cache"], first=cfg["first"], size=cfg["chunk"],
+    job = jobs.Job(case["profile"], await store.load(case["profile"]["region"]), cache_mode=cfg["cache"], first=cfg["first"], size=cfg["chunk"],
                    parallel=cfg["parallel"], model=cfg["model"], effort=cfg["effort"])
     await job.run()
     v = job.view()

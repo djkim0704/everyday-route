@@ -40,8 +40,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         services = [_service(i) for i in range(12)] + [_service(20, "같은 글"), _service(21, "같은 글")]
         cache.clear()
-        self.patches = [mock.patch.object(store, "services", services),
-                        mock.patch.object(store, "by_id", {s["서비스ID"]: s for s in services}),
+        self.services = services
+        self.patches = [mock.patch.object(store, "by_id", {s["서비스ID"]: s for s in services}),
                         mock.patch.object(store, "conditions", {s["서비스ID"]: {"JA0110": 0, "JA0111": 120} for s in services})]
         for p in self.patches:
             p.start()
@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
 
     def run_job(self, fake, profile=PROFILE, **kw):
         with mock.patch.object(ai, "extract", fake):
-            job = jobs.Job(profile, **kw)
+            job = jobs.Job(profile, self.services, **kw)
             asyncio.run(job.run())
         return job
 
@@ -107,7 +107,7 @@ class JobTest(Base):
         for bad in ({"codes": ["XX9999"]}, {"income": "JA9999"}, {"targets": ["parent"]},
                     {"housing": "castle"}, {"kids": "seven"}, {"targets": ["self", "child"], "children": [{"age": 3}]}):
             with self.assertRaises(options.BadProfile):
-                jobs.Job({**PROFILE, **bad})
+                jobs.Job({**PROFILE, **bad}, self.services)
 
     def test_trace(self):
         job = self.run_job(Calls())
