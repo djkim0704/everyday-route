@@ -22,7 +22,7 @@
   <div class="raw">{{ trace.target|default:"-" }}{% if trace.criteria %}<hr>{{ trace.criteria }}{% endif %}</div>
 
   <div class="step"><span class="n">2</span>뽑은 조건
-    <span class="src">{% if trace.source == 'saved' %}저장된 조건 다시 씀{% elif trace.source == 'llm' %}LLM(Haiku)이 방금 뽑음{% elif trace.source == 'regex' %}글자 규칙(정규식)으로 뽑음{% else %}AI 가 바로 판정 (뽑은 조건 없음){% endif %}{% if trace.hash %} · 글 해시 {{ trace.hash }}{% endif %}</span></div>
+    <span class="src">{% if trace.source == 'saved' %}저장된 조건 다시 씀{% else %}LLM(Haiku)이 방금 뽑음{% endif %} · 글 해시 {{ trace.hash }}</span></div>
   {% if trace.steps is not None %}
     {% for l in trace.steps %}
     <div class="tline {{ l.state|default:'' }}">

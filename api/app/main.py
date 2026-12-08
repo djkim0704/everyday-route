@@ -1,7 +1,7 @@
-"""지원금 찾기 api (FastAPI) — 주소만 둔다. 실제 일은 selectors.py.
+"""지원금 찾기 api (FastAPI) — 주소만 둔다. 실제 일은 options · jobs · detail · places.
 
 에러는 {"error": "메시지"} + 4xx/5xx.
-실행: uvicorn api.main:app --port 8001 --reload   (프로젝트 폴더에서)
+실행: uvicorn api.app.main:app --port 8001 --reload   (프로젝트 폴더에서, 보통 ./dev.sh up)
 """
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import jobs, places, selectors, store
+from api.app import detail, jobs, options, places, store
 
 
 @asynccontextmanager
@@ -43,8 +43,8 @@ async def _validation_error(request: Request, exc: RequestValidationError):
     return _error(400, f"{where}: {first.get('msg', '잘못된 요청')}")
 
 
-@app.exception_handler(selectors.BadProfile)
-async def _bad_profile(request: Request, exc: selectors.BadProfile):
+@app.exception_handler(options.BadProfile)
+async def _bad_profile(request: Request, exc: options.BadProfile):
     """목록에 없는 조건 코드·소득 구간 → 400"""
     return _error(400, str(exc))
 
@@ -56,7 +56,7 @@ class Profile(BaseModel):
     sex: Literal["M", "F"] | None = None
     income: str | None = None
     codes: list[str] = []
-    extra: dict[str, str] = {}   # 추가 질문의 답 {질문 key: 선택 key} (selectors.QUESTIONS)
+    extra: dict[str, str] = {}   # 추가 질문의 답 {질문 key: 선택 key} (options.QUESTIONS)
 
 
 class ResultsIn(Profile):
@@ -67,38 +67,38 @@ class ResultsIn(Profile):
 @app.get("/options")
 def options():
     """입력 화면에서 고를 수 있는 항목"""
-    return selectors.filter_list()
+    return options.filter_list()
 
 
-@app.post("/find")
-def find(p: Profile):
-    """AI 없이 조건 코드로만 거른 목록"""
-    return selectors.benefit_search(profile=p.model_dump())
+def _job(job_id: str) -> jobs.Job:
+    """작업 id 로 찾는다. 없으면 404"""
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
+    return job
 
 
 @app.post("/results")
 async def results(p: ResultsIn):
-    """조건으로 거른 뒤 AI 판단을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업).
-    base_job(끝난 작업)을 주면 그 작업에서 '아마 해당'·'확인 필요'만 다시 판단한다 (추가 질문에 답한 뒤)"""
-    job_id, job = jobs.start(p.model_dump(exclude={"base_job"}), base_job=p.base_job)
+    """조건으로 거른 뒤 판정을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업).
+    base_job(이전 작업)을 주면 추가 질문에 답한 뒤 다시 판정한 것으로 표시한다"""
+    job_id, job = jobs.start(p.model_dump(exclude={"base_job"}), recheck=bool(p.base_job and jobs.get(p.base_job)))
     return {"job_id": job_id, **job.view()}
 
 
 @app.get("/results/jobs/{job_id}")
 def result_job(job_id: str):
-    """판단 작업의 지금까지 결과와 진행 상태 (status: running | done | failed)"""
-    job = jobs.get(job_id)
-    if job is None:
-        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
+    """판단 작업의 지금까지 결과와 진행 상태 (status: running | done). 조건 뽑기에 실패했으면 502"""
+    job = _job(job_id)
+    if job.status == "failed":
+        return _error(502, job.view()["error"])
     return {"job_id": job_id, **job.view()}
 
 
 @app.get("/results/jobs/{job_id}/map")
 def result_map(job_id: str, lat: float | None = None, lng: float | None = None):
     """지도: 내 위치(lat · lng, 없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩"""
-    job = jobs.get(job_id)
-    if job is None:
-        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
+    job = _job(job_id)
     try:
         return places.map_get(job.view()["items"], job.profile["district"], lat, lng)
     except places.NoKey as e:
@@ -109,11 +109,8 @@ def result_map(job_id: str, lat: float | None = None, lng: float | None = None):
 
 @app.get("/results/jobs/{job_id}/{benefit_id}")
 def result_trace(job_id: str, benefit_id: str):
-    """판정 과정: 원문 → 뽑은 조건(저장됨 · LLM · 정규식, 글 해시) → 조건마다 충족/불충족/모름 → 최종 판정"""
-    job = jobs.get(job_id)
-    if job is None:
-        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
-    t = selectors.trace_get(job, benefit_id)
+    """판정 과정: 원문 → 뽑은 조건(저장됨 · LLM, 글 해시) → 조건마다 충족/불충족/모름 → 최종 판정"""
+    t = _job(job_id).trace(benefit_id)
     if t is None:
         raise HTTPException(404, "이 작업에서 판정한 지원금이 아닙니다 (아직 판정 중일 수 있어요)")
     return t
@@ -122,7 +119,7 @@ def result_trace(job_id: str, benefit_id: str):
 @app.get("/results/{benefit_id}")
 def result(benefit_id: str):
     """지원금 하나의 상세"""
-    b = selectors.benefit_get(benefit_id=benefit_id)
+    b = detail.get(benefit_id=benefit_id)
     if b is None:
         raise HTTPException(404, "지원금을 찾을 수 없습니다")
     return b

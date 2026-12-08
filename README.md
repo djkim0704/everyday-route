@@ -6,20 +6,22 @@
 ```
 api/                FastAPI (8001)
   app/              서버가 돌 때 쓰는 것
-    main.py           주소만 (받고 → selectors 부르고 → 돌려주기)
-    selectors.py      실제 일: 조건 거르기, 판정(ExtractJudging 기본 · RuleJudging 정규식 · Judging 예전 AI), 상세 꺼내기
-    ai.py             claude -p (Haiku): extract(글 → 조건, 기본) · judge(예전 바로 판정)
-    extract.py        LLM 결과 다듬기(normalize) · 정규식 뽑기(LLM 실패 · JUDGE_MODE=rules)
+    main.py           주소만 (받고 → options · jobs · detail · places 부르고 → 돌려주기)
+    options.py        고를 수 있는 구 · 해당 항목 · 소득 구간 · 추가 질문, 화면에서 온 상황 검사
+    search.py         1차 거르기: 지역 · 사용자구분 · 지원조건 코드 (AI 없음)
+    jobs.py           판정 작업: 저장된 조건 찾기 → 없는 것만 LLM 뽑기 → judge 로 판정, 작업 보관 (메모리, 같은 상황은 1시간 재사용)
+    ai.py             claude -p (Haiku) 로 글 → 조건 뽑기
+    extract.py        뽑기 기준(extract.json) 읽기 · LLM 결과 다듬기(normalize)
     judge.py          뽑은 조건 JSON 을 코드로 판정: 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
-    jobs.py           AI 판단 작업을 백그라운드로 돌리고 id 로 찾기 (메모리, 같은 상황은 1시간 재사용)
-    places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
     cache.py          LLM 이 뽑은 조건 저장소 data/extract_cache.db (키 = 뽑기 버전 + 지원대상 + 선정기준 해시)
+    detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
+    places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
     store.py          data/app.db 읽기
     env.py            설정 값 읽기 (환경변수 → .env)
-    rules/extract.json LLM 에게 주는 뽑기 기준 + 정규식 예비 뽑기 (examples 는 테스트가 검사)
+    rules/extract.json LLM 에게 주는 뽑기 기준 (조건 종류 · 값 · 뽑기 규칙 · 신청할 곳 종류)
     migrations/       표 모양 SQL (001_services · 002_places · 003_details), build_db.py 가 번호 순서로 적용
   scripts/          사람이 직접 돌리는 명령: fetch_all(공공서비스 받기) · fetch_places(신청 장소 받기)
-                    build_db(DB 만들기) · bench(판단 시간·비용 재기) · rules_report(룰 결과 보기)
+                    build_db(DB 만들기) · bench(판정 시간·비용 재기)
   tests/            테스트 (AI 안 부름, 데이터 없이)
 ui/                 Django (8000), DB 없음
   manage.py
@@ -34,7 +36,7 @@ data/
     places/         신청 장소 원본 CSV · places.json · geocode.json(OSM 좌표 저장)
   app.db            api 가 읽는 SQLite
 ```
-로직은 selectors 한 곳에 두고 주소·화면은 얇게 둔다 (HackSoft Django Styleguide 참고).
+주소(main.py)·화면(views.py)은 얇게 두고 일은 하는 일별 파일에 둔다. LLM 이 실패하면 다른 방법으로 대신하지 않고 에러를 낸다 (`GET /results/jobs/{id}` 502).
 
 ## 주소
 | 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
@@ -43,10 +45,9 @@ data/
 | `/results` 결과 (목록 \| 지도 탭, `?view=map`) | `POST /results` | 조건으로 거른 뒤 저장된 조건으로 바로 판정하고, 저장 안 된 서비스만 LLM 뽑기를 시작해 `job_id`·지금 상태 (같은 상황이면 1시간 동안 같은 작업) |
 | `/results/part?job=` 결과 본문 (판단 중 1초마다) | `GET /results/jobs/{job_id}` | 지금까지 판단한 결과 · 진행(`status` running\|done\|failed, `judged`/`searched`, `done_calls`/`llm_calls`) · 측정(`first_seconds`, `seconds`, `cost_usd`, `tokens_in`·`tokens_out`) |
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
-| `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 뽑은 조건(저장됨 · LLM · 정규식, 글 해시) → 조건마다 충족/불충족/모름 → 최종 |
+| `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 뽑은 조건(저장됨 · LLM, 글 해시) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/refine` 추가 질문 답 (POST) | `POST /results` + `extra`·`base_job` | 판단이 끝나면 `questions`(많이 빠진 정보 3개)를 묻고, 답(`income` 또는 `extra`)과 이전 작업 `base_job` 을 주면 '아마 해당'·'확인 필요'만 다시 판단 (`rechecked`) |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
-| — | `POST /find` | AI 없이 조건으로만 거르기 (확인용) |
 
 에러는 `{"error": "메시지"}` + 4xx/5xx.
 
@@ -67,7 +68,7 @@ data/
    표를 바꾸려면 `api/app/migrations/003_….sql` 을 추가하고 다시 실행.
 
 ## 개발 workflow
-- Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(하네스) · `data-refresh`(데이터·DB 다시 만들기) · `commit`(커밋 규칙) · `rules`(룰 고치기, `api/scripts/rules_report.py`)
+- Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(하네스) · `data-refresh`(데이터·DB 다시 만들기) · `commit`(커밋 규칙) · `rules`(뽑기 기준 · 판정 고치기)
 - 로컬 실행: `./dev.sh up | down | restart | status | logs [api|ui]`
 - 테스트: `python3 -m unittest discover -s api/tests -t .` (가짜 AI 로, 데이터 없이)
 - CI: `.github/workflows/ci.yml` 푸시·PR 마다 문법 · 테스트 · Django check · 스킬 형식 (모델 안 부름)
@@ -95,6 +96,6 @@ uv run --no-project --with-requirements requirements.txt uvicorn api.app.main:ap
 cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt python manage.py runserver 8000
 ```
 
-키 (.env): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(주변 기관 검색, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록). 판정 방식: `JUDGE_MODE` (llm 기본 · rules · ai), 저장소 위치 `EXTRACT_CACHE`. AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `JUDGE_CHUNK`(20), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
+키 (.env): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(주변 기관 검색, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록). 저장소 위치 `EXTRACT_CACHE`. AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `EXTRACT_CHUNK`(5), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
 
 결과 화면 위 점선 상자는 측정 바다: 판단 진행, 첫 결과까지 · 전체 시간, AI 호출 수, 비용, 토큰. 예시(송파구 33세 임신 중 380개): 첫 결과 7.2초, 전체 42.9초, 호출 20번, $0.07.

@@ -1,6 +1,6 @@
 ---
 name: bench
-description: AI 판단 하네스(api/scripts/bench.py)를 돌려 첫 결과·전체 시간, 호출 수, 비용, 토큰을 재고 기준 결과(bench/baseline.json)와 판정을 비교한다. "느려졌나 재 봐", "벤치 돌려", "설정 바꿔서 비교", "묶음 크기·동시 실행·모델·effort 바꿔 보자", "기준 다시 만들어", 프롬프트나 selectors 의 판단 로직·1차 거르기를 고친 뒤 결과가 달라졌는지 확인할 때 사용한다.
+description: 판정 하네스(api/scripts/bench.py)를 돌려 첫 결과·전체 시간, 호출 수, 비용, 토큰을 재고 기준 결과(bench/baseline.json)와 판정을 비교한다. "느려졌나 재 봐", "벤치 돌려", "설정 바꿔서 비교", "묶음 크기·동시 실행·모델·effort 바꿔 보자", "기준 다시 만들어", 뽑기 기준 · judge.py 판정 · 1차 거르기(search.py)를 고친 뒤 결과가 달라졌는지 확인할 때 사용한다.
 ---
 
 # bench
@@ -14,7 +14,7 @@ description: AI 판단 하네스(api/scripts/bench.py)를 돌려 첫 결과·전
 python3 api/scripts/bench.py --label <짧은 이름> [--first N] [--chunk N] [--parallel N] [--model M] [--effort E] [--cases id1,id2]
 python3 api/scripts/bench.py --save-baseline --label baseline     # 기준 결과 다시 만들기 (사용자가 원할 때만)
 ```
-- 설정을 안 주면 api 기본값 (haiku · low · 첫 묶음 5 · 묶음 20 · 동시 12).
+- 설정을 안 주면 api 기본값 (haiku · low · 첫 묶음 5 · 묶음 5 · 동시 12, 저장된 조건은 다시 씀 · 새로 뽑아 재려면 `--cache refresh`).
 - 예시는 `bench/cases.json` (광진 2 · 송파 1 · 강동 1). 예시를 더하면 기준에 없어 비교가 "기준에 없음"으로 나온다 → 기준 다시 만들기를 제안.
 - 실행마다 `bench/runs/<시각>_<label>.json` (git 에 안 올림).
 

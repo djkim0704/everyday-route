@@ -1,5 +1,6 @@
-"""LLM 뽑기 + 룰 판정(ExtractJudging)과 저장소 테스트. ai.extract 를 가짜로 바꾸고 저장소는 임시 파일이라 AI · 데이터 없이 돈다."""
+"""판정 작업(jobs) · 저장소 · LLM 결과 다듬기 테스트. ai.extract 를 가짜로 바꾸고 저장소는 임시 파일이라 AI · 데이터 없이 돈다."""
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from api.app import ai, cache, extract, selectors, store  # noqa: E402
+from api.app import ai, cache, extract, jobs, options, store  # noqa: E402
 
 PROFILE = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404"]}
 YOUTH = [{"text": "만 19~39세", "mode": "any", "preferential": False, "open": False,
@@ -34,12 +35,13 @@ class Calls:
                 "cost_usd": 0.001, "tokens_in": 10, "tokens_out": 5}
 
 
-class ExtractJudgingTest(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         services = [_service(i) for i in range(12)] + [_service(20, "같은 글"), _service(21, "같은 글")]
         self.patches = [mock.patch.object(cache, "PATH", Path(self.tmp.name) / "c.db"),
                         mock.patch.object(store, "services", services),
+                        mock.patch.object(store, "by_id", {s["서비스ID"]: s for s in services}),
                         mock.patch.object(store, "conditions", {s["서비스ID"]: {"JA0110": 0, "JA0111": 120} for s in services})]
         for p in self.patches:
             p.start()
@@ -49,12 +51,14 @@ class ExtractJudgingTest(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def run_job(self, fake, **kw):
+    def run_job(self, fake, profile=PROFILE, **kw):
         with mock.patch.object(ai, "extract", fake):
-            job = selectors.ExtractJudging(PROFILE, **kw)
+            job = jobs.Job(profile, **kw)
             asyncio.run(job.run())
         return job
 
+
+class JobTest(Base):
     def test_extract_judge_and_reuse(self):
         first = Calls()
         job = self.run_job(first)
@@ -66,6 +70,12 @@ class ExtractJudgingTest(unittest.TestCase):
         self.assertEqual(again.ids, [])                          # 두 번째는 저장된 것만으로
         self.assertEqual((job2.status, job2.cache_hits, job2.view()["counts"]["해당"]), ("done", 14, 14))
         self.assertEqual(job2.view()["items"][0]["places"], ["community_center"])   # 장소도 저장돼 다시 씀
+
+    def test_first_chunk_first(self):
+        fake = Calls()
+        job = self.run_job(fake, first=2, size=5, parallel=1)
+        self.assertEqual([len(c) for c in job.chunks], [2, 5, 5, 1])
+        self.assertEqual(fake.ids[:2], ["S000", "S001"])
 
     def test_refresh_ignores_saved(self):
         self.run_job(Calls())
@@ -80,31 +90,70 @@ class ExtractJudgingTest(unittest.TestCase):
             self.run_job(again)
         self.assertEqual(len(again.ids), 13)
 
-    def test_omitted_retry_then_fallback(self):
-        fake = Calls(drop={"S003"})
-        job = self.run_job(fake)
-        self.assertEqual(job.retries, 1)
-        self.assertEqual(job.omitted, 1)
-        self.assertEqual(job.fallback, 1)                        # 끝내 못 받은 건 정규식 뽑기로
-        self.assertEqual(len(job.verdicts), 14)
-        self.assertNotIn("S003", [r for r in cache.get_many({cache.key(_service(3), job.version)})])
+    def test_omitted_is_error(self):
+        job = self.run_job(Calls(drop={"S003"}))
+        self.assertEqual(job.status, "failed")
+        self.assertIn("빠졌어요", job.view()["error"])
+        self.assertNotIn("S003", job.verdicts)                   # 다시 묻거나 대신 판정하지 않는다
+        self.assertEqual(len(job.verdicts), 13)
 
-    def test_all_failed(self):
+    def test_failed(self):
         job = self.run_job(Calls(fail=True))
         self.assertEqual(job.status, "failed")
-        self.assertEqual(len(job.verdicts), 14)                  # 그래도 정규식으로 판정은 채움
+        self.assertEqual(job.verdicts, {})
         self.assertIn("실패", job.view()["error"])
         self.assertEqual(cache.stats()["saved"], 0)
 
+    def test_bad_profile(self):
+        for bad in ({"codes": ["XX9999"]}, {"income": "JA9999"},
+                    {"extra": {"housing": "castle"}}, {"extra": {"nope": "x"}}, {"extra": {"income": "JA0201"}}):
+            with self.assertRaises(options.BadProfile):
+                jobs.Job({**PROFILE, **bad})
 
-class PlacesTest(unittest.TestCase):
-    def test_normalize_places(self):
-        self.assertEqual(extract.normalize_places(["online", "nope", "online"]), ["online"])
-        self.assertEqual(extract.normalize_places([]), ["other"])
+    def test_trace(self):
+        job = self.run_job(Calls())
+        t = job.trace("S000")
+        self.assertEqual((t["source"], t["lines"], t["steps"][0]["state"]), ("llm", YOUTH, "yes"))
+        self.assertIsNone(job.trace("S999"))
 
-    def test_find_places(self):
-        s = {"신청방법": "방문신청||온라인신청", "접수기관": "주민센터", "소관기관명": "서울특별시 광진구"}
-        self.assertEqual(extract.find_places(s), ["community_center", "online"])
+
+class QuestionTest(Base):
+    """추가 질문: '아마 해당' · '확인 필요'에서 많이 빠진 정보를 묻는다"""
+
+    def job(self, profile=PROFILE, table=None):
+        job = self.run_job(Calls(), profile)
+        for sid, (verdict, missing) in (table or {}).items():
+            job.verdicts[sid] = {"verdict": verdict, "reason": "", "missing": missing, "perks": []}
+        return job
+
+    def table(self):
+        t = {f"S{i:03d}": ("확인 필요", ["소득", "주거 형태"]) for i in range(0, 6)}
+        t.update({f"S{i:03d}": ("아마 해당", ["거주 기간"]) for i in range(6, 11)})
+        t.update({"S011": ("확인 필요", ["재산"])})              # 재산은 1개뿐 → 안 물음
+        return t
+
+    def test_questions_by_count(self):
+        q = self.job(table=self.table()).view()["questions"]
+        self.assertEqual([(x["key"], x["count"]) for x in q], [("income", 6), ("housing", 6), ("residence", 5)])
+
+    def test_answered_not_asked_again(self):
+        job = self.job({**PROFILE, "income": "JA0203", "extra": {"housing": "monthly"}}, self.table())
+        self.assertEqual([x["key"] for x in job.view()["questions"]], ["residence"])
+
+    def test_recheck(self):
+        with mock.patch.object(ai, "extract", Calls()):
+            self.assertEqual(jobs.Job(PROFILE, recheck=True).view()["rechecked"], 14)
+
+
+class SplitTest(unittest.TestCase):
+    def test_first_chunk_small(self):
+        self.assertEqual([len(c) for c in jobs.split(list(range(47)), 5, 20)], [5, 20, 20, 2])
+
+    def test_empty(self):
+        self.assertEqual(jobs.split([], 5, 20), [])
+
+    def test_no_first(self):
+        self.assertEqual([len(c) for c in jobs.split(list(range(25)), 0, 20)], [20, 5])
 
 
 class NormalizeTest(unittest.TestCase):
@@ -118,8 +167,11 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(lines, [{"text": "x", "mode": "all", "open": False, "preferential": False, "conds": [
             {"type": "age", "min": 19}, {"type": "household", "value": "single"}, {"type": "region", "area": "광진구"}]}])
 
+    def test_normalize_places(self):
+        self.assertEqual(extract.normalize_places(["online", "nope", "online"]), ["online"])
+        self.assertEqual(extract.normalize_places([]), ["other"])
+
     def test_schema_matches_rules(self):
-        import json
         schema = json.loads(ai._extract_schema())
         cond = schema["properties"]["services"]["items"]["properties"]["lines"]["items"]["properties"]["conds"]["items"]
         fields = {f for c in extract.rules()["conditions"].values() for f in c["fields"]}

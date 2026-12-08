@@ -2,8 +2,9 @@
 
 내 상황 → 정부·서울시·자치구(광진·송파·강동) 공공서비스 중 받을 수 있는 것. 구조와 주소는 README.md.
 
-- api(FastAPI 8001): `api/app/main.py` 주소만, 로직은 `selectors.py`, 판단 작업은 `jobs.py`(메모리)
-- 판정 흐름 (기본 `JUDGE_MODE=llm`): 거른 서비스마다 글 해시로 `data/extract_cache.db` 를 찾고, 없는 것만 LLM(`ai.extract`, `claude -p` Haiku)이 `api/app/rules/extract.json` 기준대로 조건을 뽑아 저장 → 뽑은 조건 JSON 을 `judge.py` 코드가 판정 (기준 값도 judge.py 상수). LLM 은 판정하지 않는다. 판정을 프롬프트로 조정하지 않고 judge.py 를 고친다. `JUDGE_MODE=rules` 는 정규식 뽑기(`extract.py`, LLM 실패 때도 씀), `ai` 는 예전 AI 바로 판정
+- api(FastAPI 8001): `api/app/main.py` 주소만. 고를 것·입력 검사 `options.py`, 1차 거르기 `search.py`, 판정 작업 `jobs.py`(메모리), 상세 `detail.py`
+- 판정 흐름: 거른 서비스마다 글 해시로 `data/extract_cache.db` 를 찾고, 없는 것만 LLM(`ai.extract`, `claude -p` Haiku)이 `api/app/rules/extract.json` 기준대로 조건을 뽑아 저장 → 뽑은 조건 JSON 을 `judge.py` 코드가 판정 (기준 값도 judge.py 상수). LLM 은 판정하지 않는다. 판정을 프롬프트로 조정하지 않고 judge.py 를 고친다
+- LLM 호출이 실패하거나 서비스를 빠뜨리면 작업은 failed → `GET /results/jobs/{id}` 가 502 `{"error"}`. 다시 묻기 · 다른 방법으로 대신하기는 넣지 않는다
 - ui(Django 8000, DB 없음): `ui/pages/views.py` 는 api 를 부르고 템플릿에 넘기기만. 결과 화면은 판단 중 `/results/part` 를 1초마다 다시 그린다
 - 에러는 `{"error": "메시지"}`. api 주소는 `/api`·버전 접두어 없이 GET·POST 만
 
@@ -39,4 +40,4 @@
 `종류/내용` 한 줄 (feat · fix · refactor · docs · chore). Claude 공동 작성자를 넣지 않는다. 자세한 건 commit 스킬.
 
 ## 테스트
-`python3 -m unittest discover -s api/tests -t .` (AI 를 부르지 않음, 데이터 없이 돈다. 룰 JSON 의 examples 도 여기서 검사). CI(`.github/workflows/ci.yml`)도 같은 것을 돌린다.
+`python3 -m unittest discover -s api/tests -t .` (AI 를 부르지 않음, 데이터 없이 돈다). CI(`.github/workflows/ci.yml`)도 같은 것을 돌린다.

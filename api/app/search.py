@@ -1,0 +1,106 @@
+"""1차 거르기: 지역 · 사용자구분 · 지원조건 코드로 내 상황에 안 맞는 서비스를 뺀다 (AI 없음).
+
+서비스 dict 는 공공서비스 API 원본 그대로(한글 키)다.
+"""
+from api.app.options import INCOME_LABELS
+
+SEOUL_GU = ["종로구", "중구", "용산구", "성동구", "광진구", "동대문구", "중랑구", "성북구", "강북구",
+            "도봉구", "노원구", "은평구", "서대문구", "마포구", "양천구", "강서구", "구로구", "금천구",
+            "영등포구", "동작구", "관악구", "서초구", "강남구", "송파구", "강동구"]
+
+# 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y여야 통과한다.
+GROUP_TARGET = ["JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316",
+                "JA0317", "JA0318", "JA0319", "JA0320", "JA0326", "JA0327",
+                "JA0328", "JA0329", "JA0330"]
+TARGET_NONE = "JA0322"
+GROUP_HOUSE = ["JA0401", "JA0402", "JA0403", "JA0404", "JA0411", "JA0412", "JA0413", "JA0414"]
+HOUSE_NONE = "JA0410"
+GROUP_INCOME = list(INCOME_LABELS)
+GROUP_BIZ = ["JA1101", "JA1102", "JA1103", "JA1201", "JA1202", "JA1299",
+             "JA2101", "JA2102", "JA2103", "JA2201", "JA2202", "JA2203", "JA2299"]
+
+
+def _region_ok(s, district):
+    """지역으로 거른다: 중앙부처·전국 공공기관, 서울시, 내 구, 다른 구 것이 아닌 서울 산하 기관만 통과"""
+    name = s.get("소관기관명") or ""
+    kind = s.get("소관기관유형")
+    if kind in ("중앙행정기관", "공공기관"):
+        return True
+    if name == "서울특별시" or name == f"서울특별시 {district}":
+        return True
+    if kind in ("지방공기업", "지방출자_출연기관", "교육청") and name.startswith("서울"):
+        # 다른 구의 산하 기관(예: 서울특별시노원구시설관리공단)은 뺀다
+        other = [g for g in SEOUL_GU if g in name and g != district]
+        return not other
+    return False
+
+
+def _user_type_ok(s):
+    """사용자구분에 개인 또는 가구가 있는 서비스만 통과 (사업자·단체 전용은 뺀다)"""
+    kinds = set((s.get("사용자구분") or "").split("||"))
+    return bool(kinds & {"개인", "가구"})
+
+
+def _group_ok(c, group, mine, none_code=None):
+    """코드 그룹 하나를 검사한다. Y가 없거나, '해당사항없음'이 Y거나, 내 코드와 겹치면 통과"""
+    on = [k for k in group if c.get(k) == "Y"]
+    if not on:
+        return True
+    if none_code and c.get(none_code) == "Y":
+        return True
+    return bool(set(on) & mine)
+
+
+def _cond_ok(c, me):
+    """지원조건 코드로 거른다: 나이 범위, 성별, 대상·가구·소득 그룹, 사업자 전용 여부"""
+    lo, hi = c.get("JA0110"), c.get("JA0111")
+    if lo is not None and me["age"] < lo:
+        return False
+    if hi is not None and me["age"] > hi:
+        return False
+    if c.get("JA0101") == "Y" and c.get("JA0102") != "Y" and me.get("sex") != "M":
+        return False
+    if c.get("JA0102") == "Y" and c.get("JA0101") != "Y" and me.get("sex") != "F":
+        return False
+    codes = set(me.get("codes") or [])
+    if not _group_ok(c, GROUP_TARGET, codes, TARGET_NONE):
+        return False
+    if not _group_ok(c, GROUP_HOUSE, codes, HOUSE_NONE):
+        return False
+    if me.get("income") and not _group_ok(c, GROUP_INCOME, {me["income"]}):
+        return False
+    # 사업자 대상 코드만 있는 서비스는 개인 MVP에서 뺀다
+    if any(c.get(k) == "Y" for k in GROUP_BIZ) and not set(GROUP_BIZ) & codes:
+        if all(c.get(k) != "Y" for k in GROUP_TARGET + GROUP_HOUSE):
+            return False
+    return True
+
+
+def is_local(s):
+    """서울시·자치구와 그 산하 기관(전국 단위 공공기관·중앙부처 제외)"""
+    return s.get("소관기관유형") not in ("중앙행정기관", "공공기관")
+
+
+def run(me: dict, services: list[dict], conds: dict) -> list[dict]:
+    """조건에 맞는 서비스만, 서울시 · 자치구 것 먼저 그다음 조회수 순"""
+    out = []
+    for s in services:
+        c = conds.get(s["서비스ID"])
+        if c and _region_ok(s, me["district"]) and _user_type_ok(s) and _cond_ok(c, me):
+            out.append(s)
+    # 서울시·자치구 서비스를 먼저, 그다음 조회수 순
+    out.sort(key=lambda s: (not is_local(s), -(s.get("조회수") or 0)))
+    return out
+
+
+def summary(s: dict) -> dict:
+    """목록 화면용 서비스 요약 (한글 키 → 영문 키)"""
+    return {
+        "id": s["서비스ID"],
+        "name": s.get("서비스명"),
+        "org": s.get("소관기관명"),
+        "support_type": s.get("지원유형"),
+        "content": s.get("지원내용"),
+        "deadline": s.get("신청기한"),
+        "is_local": is_local(s),
+    }

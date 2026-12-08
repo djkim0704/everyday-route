@@ -38,7 +38,7 @@ EXTRA = {"housing.no_house": ("housing", {"own": NO}, YES),
 NO_ASSISTANCE_INCOME = {"JA0203", "JA0204", "JA0205"}   # 수급·차상위를 안 물었어도 이 소득 구간이면 no
 REGION_YES_WORDS = ("서울",)   # area 에 사용자 구나 이 말이 있으면 yes, 다른 지명이면 no, '32개 시·군'처럼 수만 있으면 unknown
 
-# 추가 질문 key → 화면 label (selectors.QUESTIONS 의 label 과 같아야 함)
+# 추가 질문 key → 화면 label (options.QUESTIONS 의 label 과 같아야 함)
 QUESTION_LABELS = {"income": "소득", "housing": "주거 형태", "assets": "재산", "residence": "거주 기간",
                    "assistance": "수급·차상위"}
 WORDS = {"youth": "청년", "senior": "어르신", "child": "아동", "disabled": "장애", "single": "1인가구",
