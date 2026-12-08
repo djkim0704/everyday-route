@@ -5,7 +5,6 @@ extract(service) → 줄 목록. 줄 하나 = '그리고' 하나:
   - mode any: 줄 안 조건 중 하나만 맞으면 됨 (나열 표시 or_marks 가 있을 때), all: and_words 가 있거나 나열 표시가 없을 때
   - open: 줄에 '누구나' 류 말이 있으면 True (그 줄은 누구나 대상)
   - conds 가 빈 줄은 룰로 못 바꾼 글 (판정에서 '기타')
-  - other: 줄에 룰로 못 바꾼 대상이 함께 있음 (LLM 뽑기만 채움). 또는 줄이면 불충족 대신 모름, 그리고 줄이면 다 맞아도 기타가 남음
 """
 import json
 import re
@@ -155,6 +154,5 @@ def normalize(lines: list) -> list[dict]:
             if len(kept) > 1 and kept not in conds:
                 conds.append(kept)
         out.append({"text": str(line.get("text") or "")[:80], "mode": "all" if line.get("mode") == "all" else "any",
-                    "open": bool(line.get("open")), "preferential": bool(line.get("preferential")),
-                    "other": bool(line.get("other")), "conds": conds})
+                    "open": bool(line.get("open")), "preferential": bool(line.get("preferential")), "conds": conds})
     return out

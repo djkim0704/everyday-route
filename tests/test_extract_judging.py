@@ -103,7 +103,7 @@ class NormalizeTest(unittest.TestCase):
             {"type": "household", "value": "single"},
             {"type": "household", "value": "unknown"},          # words 에 없는 값 → 필드 없음 → 버림
             {"type": "region", "area": "광진구", "min": 3}]}, "garbage"])
-        self.assertEqual(lines, [{"text": "x", "mode": "all", "open": False, "preferential": False, "other": False, "conds": [
+        self.assertEqual(lines, [{"text": "x", "mode": "all", "open": False, "preferential": False, "conds": [
             {"type": "age", "min": 19}, {"type": "household", "value": "single"}, {"type": "region", "area": "광진구"}]}])
 
     def test_schema_matches_rules(self):
