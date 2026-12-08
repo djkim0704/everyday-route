@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 로컬 실행 (Docker 없이, 맥의 claude 로그인 그대로): ./dev.sh up | down | restart | status | logs [api|ui]
+# 로컬 실행 (Docker 없이): ./dev.sh up | down | restart | status | logs [api|ui]
 # api 8001 · ui 8000. 로그는 .run/*.log
 set -u
 cd "$(dirname "$0")"

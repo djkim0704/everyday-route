@@ -2,12 +2,11 @@
 
 사는 곳(시도 · 시군구) · 내 상황 → 정부 · 시도 · 시군구 공공서비스 중 받을 수 있는 것. 지역은 정부24 소관기관코드(`api/app/regions.json`). 구조와 주소는 README.md.
 
-- api(FastAPI 8001): `api/app/main.py` 주소만. 고를 것·입력 검사 `options.py`, 1차 거르기 `search.py`, 판정 작업 `jobs.py`(메모리), 상세 `detail.py`
-- 흐름: 1차 거르기(코드, 넉넉하게) → LLM 이 미리 정리해 둔 조건으로 `judge.py` 가 판정. 사용자가 찾을 때 LLM 을 부르지 않는다
-- 정리: `api/scripts/prepare.py` 가 전국 서비스를 조회수 순 앞에서부터 N개씩 LLM(`ai.extract`, `claude -p` Haiku)으로 `api/app/rules/extract.json` 기준대로 조건 · 줄마다 이유를 뽑고 → `verify.py` 가 코드로 검토(근거 구절 · 숫자 · 정부24 코드) → 로컬 저장소(`cache.py`, `api/app/extracted.jsonl`, git 제외)에 쌓는다. 검토 결과는 판정을 바꾸지 않고, 검토표(`--export` CSV → 구글 시트)를 보며 extract.json 을 고치는 데 쓴다. 정리 안 된 서비스는 결과에 없고 개수(pending)만
-- LLM 은 판정하지 않는다. 판정을 프롬프트로 조정하지 않고 judge.py 를 고친다 (기준 값도 judge.py 상수)
-- prepare 에서 LLM 호출이 실패하거나 서비스를 빠뜨리면 다시 묻지 않고 멈춘다 (정리한 것은 남고, 다시 돌리면 그다음부터). 다른 방법으로 대신하기는 넣지 않는다
-- ui(Django 8000, DB 없음): `ui/pages/views.py` 는 api 를 부르고 템플릿에 넘기기만. 결과는 정리된 조건으로 바로 나온다
+- api(FastAPI 8001): `api/app/main.py` 주소만. 고를 것·입력 검사 `options.py`, 1차 거르기 `search.py`, 2차 보정표 `correct.py`, 판정 `judge.py`, 판정 작업 `jobs.py`(메모리), 상세 `detail.py`
+- 흐름: 1차 거르기(정부24 지원조건 코드, 넉넉하게) → 2차 거르기(보정표: 사람이 원문을 읽고 정리한 조건을 `judge.py` 가 판정). LLM 은 쓰지 않는다 (저장 · 해시도 없음)
+- 보정표: 구글 시트 '지원금 정리 시트'의 '보정' 탭(쓰는 값은 '값 목록' 탭)을 CSV 로 내려받아 `api/app/rules/corrections.csv` 에 덮어쓴다. '정리함'을 체크한 줄만, 서비스ID 가 같은 서비스에만 쓴다. 보정표에 없는 서비스는 1차 결과 그대로(unchecked). 시트에 넣을 다음 서비스는 `api/scripts/sheet_rows.py`
+- 판정을 바꿀 때는 judge.py 를 고친다 (기준 값도 judge.py 상수). 보정표에 모르는 값이 있으면 건너뛰지 않고 멈춘다 (몇 번째 줄인지 알려 줌)
+- ui(Django 8000, DB 없음): `ui/pages/views.py` 는 api 를 부르고 템플릿에 넘기기만
 - 키 · 설정은 `.env` 를 실행할 때 환경변수로 넣는다 (`./dev.sh` · `uv run --env-file .env` · compose `env_file`). 코드는 `os.environ` 만 읽고 `.env` 를 직접 열지 않는다
 - 에러는 `{"error": "메시지"}`. api 주소는 `/api`·버전 접두어 없이 GET·POST 만
 
@@ -18,8 +17,8 @@
 |---|---|
 | 프로젝트 최상위 | `api/` `ui/` `bench/` `docs/` 와 실행·설정 파일(README · CLAUDE.md · Dockerfile · compose · dev.sh · requirements)만. 기획 메모·시안 같은 지난 문서는 두지 않고 지운다 |
 | `api/` 최상위 | `__init__.py` 만 |
-| `api/app/` | 서버가 돌 때 불러오거나 읽는 것: 코드, `rules/`, 지역 표 `regions.json`(build_regions 가 만듦), 정리된 조건 `extracted.jsonl`(prepare 가 만듦, 로컬만 · git 제외). 파일 하나 = 하는 일 하나. 한 가지 일을 두 파일로 쪼개지 않고, 한 곳에서만 쓰는 몇십 줄짜리 도우미는 쓰는 파일 안에 둔다 |
-| `api/scripts/` | 사람이 직접 돌리는 명령 (prepare · bench · build_regions 등). 서버가 import 하지 않는다 |
+| `api/app/` | 서버가 돌 때 불러오거나 읽는 것: 코드, `rules/`, 지역 표 `regions.json`(build_regions 가 만듦), 보정표 `rules/corrections.csv`(시트에서 내려받음). 파일 하나 = 하는 일 하나. 한 가지 일을 두 파일로 쪼개지 않고, 한 곳에서만 쓰는 몇십 줄짜리 도우미는 쓰는 파일 안에 둔다 |
+| `api/scripts/` | 사람이 직접 돌리는 명령 (sheet_rows · bench · build_regions 등). 서버가 import 하지 않는다 |
 | `api/tests/` | 테스트 |
 | `ui/` 최상위 | `manage.py` 와 폴더만 |
 | `ui/config/` | Django 설정 |
@@ -34,7 +33,7 @@
 |---|---|
 | 서버 띄우기·끄기·재시작·로그 | `local-up` (`./dev.sh`) |
 | 예시 판정을 기준 결과와 비교, 기준 결과 | `bench` |
-| 룰 추가 · 판정 기준 바꾸기, 못 뽑은 것 · 빠뜨림 줄이기 | `rules` |
+| 보정표 · 판정 기준 바꾸기, 빠뜨림 줄이기 | `rules` |
 | 커밋 | `commit` |
 
 ## 커밋

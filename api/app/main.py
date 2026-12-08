@@ -1,4 +1,4 @@
-"""지원금 찾기 api (FastAPI) — 주소만 둔다. 실제 일은 options · jobs · detail · places.
+"""지원금 찾기 api (FastAPI) — 주소만 둔다. 실제 일은 options · jobs(search · correct · judge) · detail · places.
 
 에러는 {"error": "메시지"} + 4xx/5xx.
 실행: uvicorn api.app.main:app --port 8001 --reload   (프로젝트 폴더에서, 보통 ./dev.sh up)
@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import detail, jobs, options, places, regions, store
+from api.app import correct, detail, jobs, options, places, regions, store
 
 
 app = FastAPI(title="지원금 찾기 api")
@@ -45,6 +45,12 @@ async def _bad_profile(request: Request, exc: options.BadProfile):
 async def _fetch_error(request: Request, exc: store.FetchError):
     """정부24 API 를 받지 못함 → 502 (다른 방법으로 대신하지 않음)"""
     return _error(502, str(exc))
+
+
+@app.exception_handler(correct.BadRow)
+async def _bad_row(request: Request, exc: correct.BadRow):
+    """보정표(corrections.csv)에 모르는 값 → 500 (어느 줄인지 알려 줌, 그 줄을 건너뛰지 않음)"""
+    return _error(500, str(exc))
 
 
 @app.exception_handler(store.NoKey)
@@ -105,8 +111,8 @@ def _job(job_id: str) -> jobs.Job:
 
 @app.post("/results")
 async def results(p: Profile):
-    """고른 지역의 서비스를 받아 두고(store, 하루 보관) 조건으로 거른 뒤 정리된 조건(cache)으로 판정한다.
-    job_id 와 결과를 돌려준다 (같은 상황이면 1시간 동안 같은 작업). 아직 정리 안 된 서비스는 pending 개수만"""
+    """고른 지역의 서비스를 받아 두고(store, 하루 보관) 코드로 거른 뒤(1차) 보정표(correct)로 다시 거른다(2차).
+    job_id 와 결과를 돌려준다 (같은 상황이면 1시간 동안 같은 작업). 보정표에 아직 없는 서비스는 1차 결과 그대로(unchecked)"""
     profile = p.model_dump()
     options.check(profile)
     job_id, job = jobs.start(profile, await store.load(profile["region"]))
@@ -133,10 +139,10 @@ def result_map(job_id: str, lat: float | None = None, lng: float | None = None):
 
 @app.get("/results/jobs/{job_id}/{benefit_id}")
 def result_trace(job_id: str, benefit_id: str):
-    """판정 과정: 원문 → 정리된 조건(이유 · 코드 검토, 글 해시) → 조건마다 충족/불충족/모름 → 최종 판정"""
+    """판정 과정: 원문 → 보정표 조건 → 조건마다 충족/불충족/모름 → 최종 판정"""
     t = _job(job_id).trace(benefit_id)
     if t is None:
-        raise HTTPException(404, "이 작업에서 판정한 지원금이 아닙니다 (아직 정리 안 된 서비스일 수 있어요)")
+        raise HTTPException(404, "이 작업에서 판정한 지원금이 아닙니다 (1차 거르기에서 빠졌어요)")
     return t
 
 

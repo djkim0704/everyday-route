@@ -1,4 +1,4 @@
-"""LLM 이 뽑은 조건(JSON, 메모리 저장소 cache.py)을 사용자 정보와 맞춰 판정한다. 판정 기준은 전부 이 파일의 코드다.
+"""보정표(correct.py)로 만든 조건 줄을 사용자 정보와 맞춰 판정한다. 판정 기준은 전부 이 파일의 코드다.
 
 조건 하나 → yes(충족) · no(불충족) · unknown(모름). 줄끼리는 '그리고', 줄 안에서 mode any 는 '또는', all 은 '그리고'.
 최종은 두 가지: 줄 하나라도 no → 해당 안 됨 / 그 밖에는 해당.
@@ -28,7 +28,7 @@ AGE_WORDS = {"youth": (19, 39), "senior": (65, INF), "child": (0, 12)}
 # 조건 → 사람 코드 (options.people). 아는 코드(known)면 있으면 yes · 없으면 no, 모르는 코드면 unknown.
 # 여러 코드면 하나라도 있으면 yes (농어업인: 농업 · 어업 · 축산업 · 임업)
 PERSON_CODES = {"disability.disabled": "JA0328", "student.student": "JA0320", "job.jobseeker": "JA0327",
-                "job.worker": "JA0326", "group.veteran": "JA0329", "group.business": "biz",
+                "job.worker": "JA0326", "group.veteran": "JA0329", "group.business": "biz", "health.patient": "JA0330",
                 "group.farmer": options.FARMER, "group.defector": options.DEFECTOR}
 # 조건 → 우리 집 코드 (options.house_codes: 고른 것 + 계산한 것, 아는 것만 yes · no)
 HOUSE_CODES = {"household.single": "JA0404", "household.single_parent": "JA0403", "household.many_kids": "JA0411",
@@ -52,7 +52,7 @@ WORDS = {"youth": "청년", "senior": "어르신", "child": "아동", "disabled"
          "birth": "출산", "infertile": "난임", "student": "학생", "jobseeker": "구직", "worker": "재직",
          "veteran": "국가유공자", "soldier": "군인", "artist": "예술인", "victim": "피해자", "defector": "북한이탈주민",
          "foreigner": "외국인", "farmer": "농·어·임업인", "business": "사업자", "homeless": "노숙인",
-         "special_worker": "특정 직종", "no_house": "무주택", "monthly": "월세", "jeonse": "전세", "rent": "임차",
+         "special_worker": "특정 직종", "patient": "질병 · 환자", "no_house": "무주택", "monthly": "월세", "jeonse": "전세", "rent": "임차",
          "basic": "기초생활수급", "near": "차상위", "facility_near": "시설 주변 지역"}
 
 
@@ -204,7 +204,7 @@ def income_fits(income_max: int | None) -> list[str]:
 
 def explain(me: dict, lines: list[dict]) -> list[dict]:
     """판정 과정 (화면에서 보기용): 줄마다 무엇으로 보고 조건마다 충족/불충족/모름인지.
-    [{text, reason(LLM 이 이렇게 옮긴 이유), kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state}]}]"""
+    [{text, reason(어디서 온 줄인지), kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state}]}]"""
     out = []
     for line in lines:
         item = {"text": line.get("text", ""), "reason": line.get("reason", ""), "conds": [], "state": None}

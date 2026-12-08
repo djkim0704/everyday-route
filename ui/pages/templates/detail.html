@@ -17,34 +17,33 @@
     <span class="badge {% if trace.verdict == '해당' %}ok{% else %}no{% endif %}">{{ trace.verdict }}</span>
   </div>
   <div class="trace-reason">{{ trace.reason }}</div>
-  <div class="hint">{{ trace.for }} 대상 지원금{% if trace.person %} · {{ trace.person }} 기준으로 판정{% else %} · 고른 받는 사람이 아니에요{% endif %}</div>
+  {% if trace.checked %}<div class="hint">{{ trace.for }} 대상 지원금{% if trace.person %} · {{ trace.person }} 기준으로 판정{% else %} · 고른 받는 사람이 아니에요{% endif %}</div>
+  {% else %}<div class="hint">받는 사람이 아직 정리되지 않아 {{ trace.person }} 결과에 넣었어요</div>{% endif %}
 
   <div class="step"><span class="n">1</span>원문 <span class="src">지원대상 · 선정기준</span></div>
   <div class="raw">{{ trace.target|default:"-" }}{% if trace.criteria %}<hr>{{ trace.criteria }}{% endif %}</div>
 
-  <div class="step"><span class="n">2</span>정리된 조건
-    <span class="src">LLM(Haiku)이 {{ trace.prepared_at|default:"" }}에 정리 · 글 해시 {{ trace.hash }}</span></div>
-  {% if trace.steps is not None %}
+  <div class="step"><span class="n">2</span>보정표 조건
+    <span class="src">{% if trace.checked %}사람이 글을 읽고 정리 (api/app/rules/corrections.csv){% else %}아직 보정표에 없음{% endif %}</span></div>
+  {% if not trace.checked %}
+    <div class="hint">아직 보정표로 정리하지 않은 지원금이라 정부24 지원조건 코드로만 걸렀어요. 위 원문을 직접 확인해 주세요.</div>
+  {% else %}
     {% for l in trace.steps %}
     <div class="tline {{ l.state|default:'' }}">
       <div class="tl-top"><span class="kind k-{{ l.kind }}">{{ l.kind }}</span><span class="tl-text">{{ l.text }}</span>
         {% if l.state %}<span class="st st-{{ l.state }}">{% if l.state == 'yes' %}충족{% elif l.state == 'no' %}불충족{% else %}모름{% endif %}</span>{% endif %}</div>
       {% if l.conds %}<div class="conds">{% for c in l.conds %}<span class="cond c-{{ c.state }}">{% if c.state == 'yes' %}✓{% elif c.state == 'no' %}✕{% else %}?{% endif %} {{ c.desc }}</span>{% endfor %}</div>{% endif %}
-      {% if l.reason %}<div class="hint">이유: {{ l.reason }}</div>{% endif %}
     </div>
-    {% empty %}<div class="hint">뽑은 줄이 없어요.</div>
+    {% empty %}<div class="hint">보정표에 적은 조건이 없어요 (누구나).</div>
     {% endfor %}
-    <div class="hint">줄끼리는 모두 맞아야 하고(그리고), '또는' 줄은 하나만 맞으면 돼요. 우대 줄은 판정에서 빼요.</div>
-  {% endif %}
-  {% if trace.issues %}
-  <div class="hint"><b>코드 검토 {{ trace.issues|length }}건</b> (판정은 그대로, 뽑기 기준을 고칠 때 봐요)</div>
-  {% for i in trace.issues %}<div class="hint">· {{ i.kind }}{% if i.line is not None %} (줄 {{ i.line|add:1 }}){% endif %}: {{ i.msg }}</div>{% endfor %}
+    <div class="hint">줄끼리는 모두 맞아야 하고(그리고), '또는' 줄(대상 · 가구 · 소득)은 하나만 맞으면 돼요.</div>
+    {% if trace.memo %}<div class="hint">메모: {{ trace.memo }}</div>{% endif %}
   {% endif %}
 
   <div class="step"><span class="n">3</span>최종</div>
   <div class="final">줄 하나라도 불충족 → 해당 안 됨 · 그 밖에는 해당 (모름 · 글로만 적힌 줄은 거르지 않고 '확인할 것'으로) → <b>{{ trace.verdict }}</b> · 화면 목록에는 해당만 보여요</div>
 
-  {% if trace_json %}<details class="json"><summary>뽑은 조건 JSON 보기 (저장되는 그대로)</summary><pre>{{ trace_json }}</pre></details>{% endif %}
+  {% if trace_json %}<details class="json"><summary>판정할 줄 JSON 보기 (보정표에서 만든 그대로)</summary><pre>{{ trace_json }}</pre></details>{% endif %}
 </div>
 {% endif %}
 

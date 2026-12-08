@@ -1,27 +1,27 @@
-"""판정 작업: 1차로 거른 서비스를 정리된 조건(저장소 cache, api/scripts/prepare.py 가 채움)으로 judge.py 가 판정한다.
+"""판정 작업: 1차로 거른 서비스를 보정표(correct.py, 사람이 구글 시트에 정리한 조건)로 judge.py 가 다시 거른다 (2차).
 LLM 을 부르지 않는다. 작업은 메모리에만 두고 id 로 찾는다 (상세 · 지도가 같은 결과를 보게).
 
 1. 1차 거르기(search.run): 지역 · 사용자구분 · 지원조건 코드로 넉넉하게 고른다
-2. 고른 서비스마다 글 해시로 저장소를 찾는다 → 정리된 것은 판정, 아직 정리 안 된 것은 pending 에 개수만 둔다
-   판정은 서비스의 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다 (자녀 둘이면 둘 다 보고 맞는 아이 기준,
-   둘 다 해당이면 모르는 조건(depends)이 적은 쪽).
+2. 보정표에 정리된 서비스는 그 조건으로 판정한다 (2차). 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다
+   (자녀 둘이면 둘 다 보고 맞는 아이 기준, 둘 다 해당이면 모르는 조건(depends)이 적은 쪽).
    고르지 않은 받는 사람의 서비스(예: 자녀를 안 골랐는데 자녀 대상)는 결과에 안 보인다 (other_target 개수만)
+3. 보정표에 아직 없는 서비스는 1차 결과 그대로 보인다 ('해당' · 그 밖의 조건, unchecked 개수)
 
-같은 상황(profile)으로 1시간 안에 다시 오면 같은 작업을 돌려준다.
+같은 상황(profile)으로 1시간 안에 다시 오면 같은 작업을 돌려준다 (보정표 파일이 바뀌었으면 새로 판정).
 """
 import hashlib
 import json
 import time
 import uuid
 
-from api.app import ai, cache, judge, options, regions, search, store
+from api.app import correct, judge, options, regions, search, store
 
 VERDICTS = (judge.YES_VERDICT, judge.NO_VERDICT)   # 화면(items · 지도)에는 해당만
 TTL = 60 * 60
 
 
 class Job:
-    """판정 한 번. 만들 때 바로 판정이 끝난다 (정리된 것만)"""
+    """판정 한 번. 만들 때 바로 끝난다"""
 
     def __init__(self, profile: dict, services: list[dict]):
         options.check(profile)
@@ -29,37 +29,46 @@ class Job:
         self.rows = search.run(profile, services, store.conditions)   # services: store.load(지역) 이 받아 둔 것
         self.started = time.monotonic()
         self.verdicts: dict[str, dict] = {}
-        self.sources: dict[str, dict] = {}   # 서비스ID → {hash, for, lines, places, issues, person, at} (판정 과정 보기용)
-        self.pending: list[str] = []         # 1차는 통과했지만 아직 정리 안 된 서비스ID
-        version = ai.extract_version()
-        keys = {s["서비스ID"]: cache.key(s, version) for s in self.rows}
-        found = cache.get_many(set(keys.values()))
+        self.sources: dict[str, dict] = {}   # 서비스ID → {for, lines, places, memo, person, checked} (판정 과정 보기용)
+        table = correct.all_records()
         for s in self.rows:
-            rec = found.get(keys[s["서비스ID"]])
+            rec = table.get(s["서비스ID"])
             if rec:
                 self._judge(s, rec)
             else:
-                self.pending.append(s["서비스ID"])
+                self._unchecked(s)
         self.status = "done"
 
     def _judge(self, s: dict, rec: dict) -> None:
-        """정리된 기록(rec = {key, data: {for, lines, places}, issues, at})으로 받는 사람마다 판정해 가장 좋은 것을 쓴다"""
-        data = rec["data"]
-        for_ = data.get("for", "self")
+        """보정표 기록(rec = {for, lines, places, memo})으로 받는 사람마다 판정해 가장 좋은 것을 쓴다"""
+        for_ = rec["for"]
         best, person = None, None
         for p in judge.candidates(self.profile, for_):
-            v = judge.judge(judge.context(self.profile, p), data["lines"])
+            v = judge.judge(judge.context(self.profile, p), rec["lines"])
             rank = (v["verdict"] != judge.YES_VERDICT, len(v["depends"]))
             if best is None or rank < (best["verdict"] != judge.YES_VERDICT, len(best["depends"])):
                 best, person = v, p
         if best is None:
             best = {"verdict": judge.NO_VERDICT, "reason": f"{judge.FOR_LABELS[for_]} 대상 지원금이에요 (고르지 않음).",
                     "perks": [], "depends": [], "income_max": None}
-        self.sources[s["서비스ID"]] = {"hash": rec["key"], "for": for_, "lines": data["lines"], "places": data["places"],
-                                      "issues": rec.get("issues", []), "at": rec.get("at"), "person": person}
-        self.verdicts[s["서비스ID"]] = {"verdict": best["verdict"], "reason": best["reason"], "perks": best["perks"],
-                                       "depends": best["depends"], "income_max": best["income_max"],
-                                       "for": for_, "person": person["label"] if person else None}
+        self._keep(s, best, person, {"for": for_, "lines": rec["lines"], "places": rec["places"], "memo": rec["memo"],
+                                      "checked": True})
+
+    def _unchecked(self, s: dict) -> None:
+        """보정표에 아직 없는 서비스: 1차 결과 그대로 '해당', 글은 직접 확인할 것(그 밖의 조건).
+        누구 대상인지 모르니 고른 사람 중 맨 앞(나 · 자녀 · 부모님 순)에 둔다"""
+        groups = options.people(self.profile)
+        first = (groups["self"] + groups["child"] + groups["parent"])[:1]
+        v = {"verdict": judge.YES_VERDICT, "reason": "아직 보정표로 정리하지 않은 지원금이에요. 지원대상 글을 직접 확인해 주세요.",
+             "perks": [], "depends": ["other"], "income_max": None}
+        self._keep(s, v, first[0] if first else None,
+                   {"for": None, "lines": [], "places": [], "memo": "", "checked": False})
+
+    def _keep(self, s: dict, v: dict, person: dict | None, source: dict) -> None:
+        self.sources[s["서비스ID"]] = {**source, "person": person}
+        self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"], "perks": v["perks"],
+                                       "depends": v["depends"], "income_max": v["income_max"],
+                                       "for": source["for"], "person": person["label"] if person else None}
 
     def people(self) -> list[str]:
         """결과를 묶는 받는 사람 이름 순서: 고른 사람만, 나 · 자녀들 · 부모님들"""
@@ -67,46 +76,48 @@ class Job:
         return [p["label"] for p in groups["self"] + groups["child"] + groups["parent"]]
 
     def view(self) -> dict:
-        """지금까지 판정한 결과. items 는 '해당'만 (시도 · 시군구 것 먼저), counts 는 판정마다 개수,
+        """결과. items 는 '해당'만 (시도 · 시군구 것 먼저), counts 는 판정마다 개수,
         depends 는 모르는 조건 종류별 개수(결과 화면 탭), other_target 은 고르지 않은 받는 사람 대상 개수.
-        item 의 depends: 모르는 조건 종류 · income_fits: 들 수 있는 소득 구간 (소득 필터용)"""
+        searched: 1차로 거른 수 · corrected: 그중 보정표로 다시 본 수 · unchecked: 보정표에 아직 없는 수.
+        item 의 depends: 모르는 조건 종류 · income_fits: 들 수 있는 소득 구간 (소득 필터용) · checked: 보정표로 봤는지"""
         items, counts, other = [], {k: 0 for k in VERDICTS}, 0
         depends = {k: 0 for k in judge.DEPENDS}
         for s in self.rows:
-            v = self.verdicts.get(s["서비스ID"])
-            if not v:
-                continue
+            v = self.verdicts[s["서비스ID"]]
             if v["person"] is None:
                 other += 1
                 continue
             counts[v["verdict"]] += 1
             if v["verdict"] == judge.YES_VERDICT:
+                src = self.sources[s["서비스ID"]]
                 items.append({**search.summary(s), "verdict": v["verdict"], "reason": v["reason"],
-                              "for": v["for"], "person": v["person"], "places": self.sources[s["서비스ID"]]["places"],
+                              "for": v["for"], "person": v["person"], "places": src["places"], "checked": src["checked"],
                               "depends": v["depends"], "income_fits": judge.income_fits(v["income_max"])})
                 for d in v["depends"]:
                     depends[d] += 1
         items.sort(key=lambda i: not i["is_local"])
+        corrected = sum(1 for src in self.sources.values() if src["checked"])
         return {
             "status": self.status, "error": None,
             "region": regions.get(self.profile["region"])["name"], "people": self.people(), "other_target": other,
-            "searched": len(self.rows), "judged": len(self.verdicts), "pending": len(self.pending),
+            "searched": len(self.rows), "corrected": corrected, "unchecked": len(self.rows) - corrected,
             "counts": counts, "items": items,
             "depends": {k: n for k, n in depends.items() if n}, "depend_labels": judge.DEPENDS,
         }
 
     def trace(self, benefit_id: str) -> dict | None:
-        """판정 과정: 원문 → 정리된 조건(이유 · 코드 검토, 글 해시) → 조건마다 충족/불충족/모름 → 최종. 판정 안 한 서비스면 None"""
+        """판정 과정: 원문 → 보정표 조건 → 조건마다 충족/불충족/모름 → 최종. 1차에서 빠진 서비스면 None"""
         v = self.verdicts.get(benefit_id)
         s = store.by_id.get(benefit_id)
         if v is None or s is None:
             return None
         src = self.sources[benefit_id]
+        person = src["person"]
         return {"id": benefit_id, "name": s.get("서비스명"), "target": s.get("지원대상"), "criteria": s.get("선정기준"),
                 "verdict": v["verdict"], "reason": v["reason"], "perks": v["perks"], "depends": v["depends"],
-                "hash": src["hash"][:12], "prepared_at": src["at"], "issues": src["issues"], "lines": src["lines"],
-                "for": judge.FOR_LABELS[src["for"]], "person": v["person"],
-                "steps": judge.explain(judge.context(self.profile, src["person"]), src["lines"]) if src["person"] else []}
+                "checked": src["checked"], "memo": src["memo"], "lines": src["lines"],
+                "for": judge.FOR_LABELS.get(src["for"]), "person": v["person"],
+                "steps": judge.explain(judge.context(self.profile, person), src["lines"]) if person else []}
 
 
 # ---- 작업 보관 ----
@@ -128,7 +139,7 @@ def start(profile: dict, services: list[dict]) -> tuple[str, Job]:
     """판정하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것.
     services: 이 지역에서 볼 서비스 (store.load)"""
     _clean()
-    key = hashlib.sha256(json.dumps(profile, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    key = hashlib.sha256(json.dumps([profile, correct.version()], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     jid = _by_key.get(key)
     if jid in _jobs:
         return jid, _jobs[jid]

@@ -141,7 +141,7 @@ def _body(data, profile, view, q):
         "data": data, "view": view, "tags": _tags(data, profile, filters), "groups": groups,
         "tabs": tabs, "incomes": incomes, "shown": len(items),
         "running": data["status"] == "running",
-        "progress": round(100 * data["judged"] / data["searched"]) if data["searched"] else 100,
+        "progress": round(100 * data["corrected"] / data["searched"]) if data["searched"] else 100,   # 보정표로 본 비율
     }
 
 
@@ -189,12 +189,12 @@ def results_map(request):
 
 
 def detail(request, benefit_id):
-    """지원금 하나의 상세 화면. ?job= 이 있으면 위에 판정 과정(원문 → 뽑은 조건 → 조건마다 판정 → 최종)도"""
+    """지원금 하나의 상세 화면. ?job= 이 있으면 위에 판정 과정(원문 → 보정표 조건 → 조건마다 판정 → 최종)도"""
     b, err = api.call("GET", f"/results/{benefit_id}")
     trace = trace_json = None
     job = request.GET.get("job")
     if job and b:
         trace, _ = api.call("GET", f"/results/jobs/{job}/{benefit_id}")
-        if trace and trace.get("lines") is not None:
+        if trace and trace.get("lines"):
             trace_json = json.dumps(trace["lines"], ensure_ascii=False, indent=1)
     return render(request, "detail.html", {"b": b, "error": err, "trace": trace, "trace_json": trace_json})

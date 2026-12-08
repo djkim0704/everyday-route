@@ -1,6 +1,6 @@
 """지도: 내 위치 근처에서 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾는다.
 
-신청할 곳 종류(community_center 등)는 LLM 이 뽑아 둔 것(api/app/rules/extract.json places).
+신청할 곳 종류(community_center 등)는 보정표의 '신청할 곳' 칸(api/app/correct.py)에서 온다.
 종류마다 검색어와 카테고리를 정해 두고, 검색 결과 중 카테고리가 맞는 가장 가까운 곳 하나를 고른다.
 검색 결과는 메모리에 SEARCH_TTL 동안 둔다 (같은 동네 · 같은 종류는 다시 안 부름).
 """
@@ -9,8 +9,6 @@ import os
 import time
 
 import httpx
-
-from api.app import ai
 
 KAKAO_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
 RADIUS = 5000          # m, 카카오 최대 20000
@@ -30,6 +28,10 @@ SEARCH = {
     "post_office": ("우체국", ("우체국",), ("우체국",)),
     "tax_office": ("세무서", ("세무서",), ("세무서",)),
 }
+# 종류 → 화면 이름 (보정표에도 이 이름으로 적는다)
+LABELS = {"community_center": "주민센터", "district_office": "시·군·구청", "health_center": "보건소", "job_center": "고용센터",
+          "welfare_center": "복지관", "nps": "국민연금공단", "nhis": "건강보험공단", "post_office": "우체국",
+          "tax_office": "세무서", "online": "온라인", "other": "그 밖의 기관"}
 NOT_ON_MAP = ("online", "other")
 OWN_DISTRICT = ("district_office", "health_center")   # 가까운 곳이 아니라 내가 사는 시군구의 기관으로 가야 함 → 반경 없이 이름으로
 
@@ -94,7 +96,6 @@ def nearest(kind: str, area: str, lat: float, lng: float) -> dict | None:
 def map_get(items: list[dict], area: str, lat: float | None, lng: float | None) -> dict:
     """결과 items(판정 안 된 것 · 해당 안 됨 제외) → 지도에 놓을 곳.
     {center, mine, places: [{kind, label, ...곳, services}], online: [...], unknown: [...], missing_kinds}"""
-    labels = {k: v["label"] for k, v in ai.rules()["places"]["values"].items()}
     mine = lat is not None and lng is not None
     if not mine:
         lat, lng = area_center(area)
@@ -111,8 +112,8 @@ def map_get(items: list[dict], area: str, lat: float | None, lng: float | None) 
     for k, services in sorted(by_kind.items(), key=lambda kv: -len(kv[1])):
         p = nearest(k, area, lat, lng)
         if p is None:
-            missing.append(labels[k])
+            missing.append(LABELS[k])
             continue
-        places.append({"kind": k, "label": labels[k], **p, "services": services})
+        places.append({"kind": k, "label": LABELS[k], **p, "services": services})
     return {"center": {"lat": lat, "lng": lng}, "mine": mine, "places": places,
             "online": online, "unknown": unknown, "missing_kinds": missing}

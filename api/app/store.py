@@ -114,7 +114,7 @@ async def load(region_code: str) -> list[dict]:
 
 
 async def load_all() -> list[dict]:
-    """전국 서비스 전부와 지원조건 코드 (api/scripts/prepare.py 가 앞에서부터 정리할 때). 보관 단위는 'all'"""
+    """전국 서비스 전부와 지원조건 코드 (api/scripts/sheet_rows.py 가 보정표에 넣을 다음 서비스를 고를 때). 보관 단위는 'all'"""
     ids, _ = await asyncio.gather(_list("all", {}), _conditions())
     return [by_id[sid] for sid in ids]
 

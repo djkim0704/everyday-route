@@ -1,11 +1,10 @@
-"""판정(judge.py) 테스트: LLM 이 뽑은 모양의 줄을 직접 만들어 판정을 검사한다. AI · 데이터 없이 돈다."""
-import json
+"""판정(judge.py) 테스트: 판정할 줄을 직접 만들어 판정을 검사한다. AI · 데이터 없이 돈다."""
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from api.app import ai, judge as J  # noqa: E402
+from api.app import judge as J  # noqa: E402
 
 # 광진구 27세 남 · 구직 중 · 혼자 삶 (1인가구는 배우자 없음 + 자녀 없음으로 계산)
 PROFILE = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "work": "jobseeker", "codes": []},
@@ -149,12 +148,6 @@ class PeopleTest(unittest.TestCase):
     def test_not_chosen(self):
         self.assertEqual(J.candidates(PROFILE, "child"), [])
         self.assertEqual([p["label"] for p in J.candidates(self.FAMILY, "child")], ["첫째 · 만 4세", "둘째 · 만 9세"])
-
-
-class RulesFileTest(unittest.TestCase):
-    def test_rules_json_valid(self):
-        r = json.loads(ai.RULES_PATH.read_text(encoding="utf-8"))
-        self.assertTrue(r["conditions"] and r["places"]["values"] and r["llm"]["rules"])
 
 
 if __name__ == "__main__":

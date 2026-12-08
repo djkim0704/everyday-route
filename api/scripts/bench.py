@@ -1,5 +1,5 @@
-"""판정 하네스: 예시 상황(bench/cases.json)을 1차 거르기 → 정리된 조건(저장소)으로 판정하고, 기준 결과와 판정을 비교한다.
-LLM 을 부르지 않는다 (조건 정리는 api/scripts/prepare.py). 아직 정리 안 된 서비스는 pending 개수로 나온다.
+"""판정 하네스: 예시 상황(bench/cases.json)을 1차 거르기 → 보정표(api/app/rules/corrections.csv)로 2차 거르기 하고, 기준 결과와 판정을 비교한다.
+LLM 을 부르지 않는다. 보정표에 아직 없는 서비스는 1차 결과 그대로 '해당'(unchecked 개수)이다.
 
 사용 (프로젝트 폴더에서):
   python api/scripts/bench.py --label x                    돌리고 기준과 비교
@@ -7,7 +7,7 @@ LLM 을 부르지 않는다 (조건 정리는 api/scripts/prepare.py). 아직 �
   python api/scripts/bench.py --cases songpa-33-pregnant  예시 일부만
 
 결과는 실행마다 bench/runs/<시각>_<label>.json 에 남는다 (git 에는 안 올림).
-기준 결과는 정리된 조건으로 판정한 것이다. 사람이 확인한 정답으로 바꾸려면 baseline.json 의 verdicts 를 고치면 된다.
+기준 결과는 그때의 보정표로 판정한 것이다. 사람이 확인한 정답으로 바꾸려면 baseline.json 의 verdicts 를 고치면 된다.
 """
 import argparse
 import asyncio
@@ -19,15 +19,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from api.app import ai, cache, jobs, store  # noqa: E402
+from api.app import correct, jobs, store  # noqa: E402
 
 BENCH = ROOT / "bench"
 POSITIVE = {"해당"}   # 화면에 보이는 판정 (judge.YES_VERDICT)
 
 
 def _config() -> dict:
-    """이번 실행의 설정: 뽑기 버전 · 저장소 크기"""
-    return {"extract_version": ai.extract_version(), "saved": cache.stats()["saved"]}
+    """이번 실행의 설정: 보정표에 정리된 서비스 수"""
+    return {"corrections": len(correct.all_records())}
 
 
 async def run_case(case: dict) -> dict:
@@ -37,7 +37,7 @@ async def run_case(case: dict) -> dict:
     job = jobs.Job(case["profile"], services)
     v = job.view()
     return {"id": case["id"], "label": case["label"], "seconds": round(time.monotonic() - started, 2),
-            **{k: v[k] for k in ("searched", "judged", "pending", "counts")},
+            **{k: v[k] for k in ("searched", "corrected", "unchecked", "counts")},
             "verdicts": {sid: [x["verdict"], x["reason"]] for sid, x in job.verdicts.items()}}
 
 
@@ -62,11 +62,11 @@ def _name(sid: str) -> str:
 
 def report(results: list[dict], base: dict | None) -> None:
     """측정 표와 기준 비교를 출력한다"""
-    head = f"{'예시':<32} {'1차':>5} {'판정':>5} {'정리 안 됨':>9} {'시간':>6}  해당/안됨"
+    head = f"{'예시':<32} {'1차':>5} {'보정표':>6} {'보정 전':>7} {'시간':>6}  해당/안됨"
     print(head + "\n" + "-" * len(head))
     for r in results:
         c = r["counts"]
-        print(f"{r['id']:<32} {r['searched']:>5} {r['judged']:>5} {r['pending']:>9} {r['seconds']:>5}s  "
+        print(f"{r['id']:<32} {r['searched']:>5} {r['corrected']:>6} {r['unchecked']:>7} {r['seconds']:>5}s  "
               f"{c['해당']}/{c['해당 안 됨']}")
     if not base:
         return
