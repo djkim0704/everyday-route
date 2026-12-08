@@ -10,7 +10,9 @@
     var body = document.getElementById("body");
     if (!body || !body.dataset.running) return;
     setTimeout(function () {
-      var url = "{% url 'results_part' %}?job=" + body.dataset.job + "{% if view == 'map' %}&view=map{% endif %}";
+      var q = new URLSearchParams(location.search);   // 탭 · 필터(view · only · inc)를 그대로
+      q.set("job", body.dataset.job);
+      var url = "{% url 'results_part' %}?" + q;
       fetch(url).then(function (r) {
         if (r.status === 404) { location.reload(); return; }   // api 를 다시 켜서 작업이 사라짐 → 다시 시작
         return r.text();

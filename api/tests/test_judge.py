@@ -49,33 +49,38 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.v(line("장애인, 1인 가구, 국가유공자", {"type": "disability", "value": "disabled"}, SINGLE,
                                      {"type": "group", "value": "veteran"}))["verdict"], "해당")
 
-    def test_unknown_asks(self):
+    def test_unknown_passes_with_depends(self):
+        """모르는 조건은 거르지 않고 해당 + depends 로 남긴다 (소득 상한은 소득 필터용)"""
         r = self.v(line("기준 중위소득 150% 이하", income(150)))
-        self.assertEqual((r["verdict"], r["reason"]), ("확인 필요", "중위소득 150% 이하 조건은 알 수 없어요."))
-        self.assertEqual(self.v(line("", income(150)), ctx({**PROFILE, "income": "JA0202"}))["verdict"], "해당")
-        self.assertEqual(self.v(line("", income(60)), ctx({**PROFILE, "income": "JA0202"}))["verdict"], "확인 필요")
+        self.assertEqual((r["verdict"], r["depends"], r["income_max"]), ("해당", ["income"], 150))
+        self.assertEqual(J.income_fits(150), ["JA0201", "JA0202", "JA0203", "JA0204"])
+        self.assertEqual(J.income_fits(None), list(J.INCOME_RANGE))
+        known = self.v(line("", income(150)), ctx({**PROFILE, "income": "JA0202"}))
+        self.assertEqual((known["verdict"], known["depends"]), ("해당", []))
+        self.assertEqual(self.v(line("", income(60)), ctx({**PROFILE, "income": "JA0202"}))["depends"], ["income"])
         self.assertEqual(self.v(line("", income(50)), ctx({**PROFILE, "income": "JA0204"}))["verdict"], "해당 안 됨")
 
     def test_housing(self):
         youth_no_house = line("무주택 청년", AGE_19_39, NO_HOUSE, mode="all")
-        self.assertEqual(self.v(youth_no_house)["verdict"], "확인 필요")
+        self.assertEqual(self.v(youth_no_house)["depends"], ["housing"])
         self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "housing": "monthly"}))["verdict"], "해당")
         self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "housing": "own"}))["verdict"], "해당 안 됨")
 
     def test_assistance_inferred_from_income(self):
-        self.assertEqual(self.v(line("기초생활수급자", BASIC))["verdict"], "확인 필요")
+        self.assertEqual(self.v(line("기초생활수급자", BASIC))["depends"], ["assistance"])
         self.assertEqual(self.v(line("기초생활수급자", BASIC), ctx({**PROFILE, "income": "JA0204"}))["verdict"], "해당 안 됨")
 
     def test_open_and_preferential(self):
-        self.assertEqual(self.v(line("모든 시민", open=True))["verdict"], J.OPEN_ONLY)
-        self.assertEqual(self.v([])["verdict"], J.NO_CONDITIONS)
+        r = self.v(line("모든 시민", open=True))
+        self.assertEqual((r["verdict"], r["depends"], r["reason"]), ("해당", [], "누구나 신청할 수 있어요."))
+        self.assertEqual(self.v([])["depends"], ["other"])           # 아무것도 못 뽑음 → 그 밖의 조건
         r = self.v(line("만 19세~39세 청년", AGE_19_39) + line("장애인 우선 선정", {"type": "disability", "value": "disabled"}, pref=True))
         self.assertEqual(r["verdict"], "해당")
         self.assertEqual(r["perks"], ["장애인 우선 선정"])
 
     def test_other_text_left(self):
         r = self.v(line("만 19세~39세 청년", AGE_19_39) + line("사업 참여 의지가 있는 사람"))
-        self.assertEqual(r["verdict"], J.ONLY_OTHER_LEFT)
+        self.assertEqual((r["verdict"], r["depends"]), ("해당", ["other"]))
 
     def test_won_text(self):
         self.assertEqual(J.describe({"type": "assets", "max_won": 400_000_000}), "재산 4억 원 이하")
@@ -92,6 +97,7 @@ class JudgeTest(unittest.TestCase):
 
 class PeopleTest(unittest.TestCase):
     """받는 사람: 자녀 · 부모님 나이는 그 사람과, 신청인(who applicant) 조건은 나와, 가구 조건은 우리 집과 비교"""
+    # 화면은 받는 사람을 하나만 보내지만(options.check), judge 는 사람마다 따로 보므로 여기서는 한 번에 셋을 넣어 본다
     FAMILY = {"district": "광진구", "targets": ["self", "child", "parent"],
               "me": {"age": 34, "sex": "F", "work": "worker", "codes": ["JA0328"]},
               "children": [{"age": 4}, {"age": 9, "disabled": True}], "parents": [{"age": 72, "together": True}],
@@ -108,15 +114,15 @@ class PeopleTest(unittest.TestCase):
         r = J.judge(ctx(self.FAMILY, "child", 0), line("장애인 부모의 만 7세 미만 자녀", self.UNDER_7, disabled_parent, mode="all"))
         self.assertEqual(r["verdict"], "해당")
         self.assertEqual(J.describe(disabled_parent), "신청인 장애")
-        no_self = {**self.FAMILY, "targets": ["child"]}         # 나를 안 고르면 신청인 조건은 모름
-        self.assertEqual(J.judge(ctx(no_self, "child", 0), line("", disabled_parent))["verdict"], "확인 필요")
+        no_self = {**self.FAMILY, "targets": ["child"]}         # 나를 안 고르면 신청인 조건은 모름 → 거르지 않음
+        self.assertEqual(J.judge(ctx(no_self, "child", 0), line("", disabled_parent))["depends"], ["other"])
 
     def test_child_disability_and_unknown_student(self):
         dis = {"type": "disability", "value": "disabled"}
         self.assertEqual(J.judge(ctx(self.FAMILY, "child", 1), line("장애아동", dis))["verdict"], "해당")
         self.assertEqual(J.judge(ctx(self.FAMILY, "child", 0), line("장애아동", dis))["verdict"], "해당 안 됨")
-        self.assertEqual(J.judge(ctx(self.FAMILY, "child", 1), line("재학생", {"type": "student", "value": "student"}))["verdict"],
-                         "확인 필요")
+        self.assertEqual(J.judge(ctx(self.FAMILY, "child", 1), line("재학생", {"type": "student", "value": "student"}))["depends"],
+                         ["other"])                               # 자녀 학생 여부는 묻지 않음
 
     def test_household_codes_computed(self):
         single_parent = {"type": "household", "value": "single_parent"}

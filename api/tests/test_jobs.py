@@ -105,7 +105,7 @@ class JobTest(Base):
 
     def test_bad_profile(self):
         for bad in ({"codes": ["XX9999"]}, {"income": "JA9999"}, {"targets": ["parent"]},
-                    {"housing": "castle"}, {"kids": "seven"}):
+                    {"housing": "castle"}, {"kids": "seven"}, {"targets": ["self", "child"], "children": [{"age": 3}]}):
             with self.assertRaises(options.BadProfile):
                 jobs.Job({**PROFILE, **bad})
 
@@ -118,16 +118,19 @@ class JobTest(Base):
 
 class ShownTest(Base):
     def test_only_yes_shown(self):
-        """화면(items)에는 '해당'만. 나머지는 counts 에만"""
-        under_30 = [{"text": "만 30세 이상", "mode": "any", "preferential": False, "open": False,
-                     "conds": [{"type": "age", "min": 30}]}]
-        unknown = [{"text": "중위소득 150% 이하", "mode": "any", "preferential": False, "open": False,
-                    "conds": [{"type": "income", "max": 150}]}]
-        for lines, counts in ((under_30, {"해당 안 됨": 14}), (unknown, {"확인 필요": 14})):
-            cache.clear()
-            v = self.run_job(Calls(lines=lines)).view()
-            self.assertEqual(v["items"], [])
-            self.assertEqual({k: n for k, n in v["counts"].items() if n}, counts)
+        """화면(items)에는 '해당'만. 해당 안 됨은 counts 에만"""
+        over_30 = [{"text": "만 30세 이상", "mode": "any", "preferential": False, "open": False,
+                    "conds": [{"type": "age", "min": 30}]}]
+        v = self.run_job(Calls(lines=over_30)).view()
+        self.assertEqual((v["items"], v["counts"]), ([], {"해당": 0, "해당 안 됨": 14}))
+
+    def test_unknown_shown_with_depends(self):
+        """소득을 안 넣으면 소득 조건은 거르지 않고 보이되 depends · 소득 필터 값이 붙는다"""
+        income = [{"text": "중위소득 60% 이하", "mode": "any", "preferential": False, "open": False,
+                   "conds": [{"type": "income", "max": 60}]}]
+        v = self.run_job(Calls(lines=income)).view()
+        self.assertEqual((len(v["items"]), v["depends"]), (14, {"income": 14}))
+        self.assertEqual((v["items"][0]["depends"], v["items"][0]["income_fits"]), (["income"], ["JA0201", "JA0202"]))
 
 
 class PeopleJobTest(Base):
@@ -135,12 +138,12 @@ class PeopleJobTest(Base):
                 "conds": [{"type": "age", "max": 6}]}]
 
     def test_child_service_judged_for_matching_child(self):
-        family = {**PROFILE, "targets": ["self", "child"], "children": [{"age": 9}, {"age": 4}], "spouse": True}
+        family = {**PROFILE, "targets": ["child"], "children": [{"age": 9}, {"age": 4}], "spouse": True}
         job = self.run_job(Calls(for_="child", lines=self.UNDER_7), family)
         v = job.verdicts["S000"]
         self.assertEqual((v["verdict"], v["person"]), ("해당", "둘째 · 만 4세"))
         self.assertEqual(job.trace("S000")["steps"][0]["state"], "yes")
-        self.assertEqual(job.view()["people"], ["나 · 만 27세", "첫째 · 만 9세", "둘째 · 만 4세"])
+        self.assertEqual(job.view()["people"], ["첫째 · 만 9세", "둘째 · 만 4세"])
 
     def test_child_service_without_child_chosen(self):
         job = self.run_job(Calls(for_="child", lines=self.UNDER_7))     # 나만 고름 → 자녀 대상은 안 보임

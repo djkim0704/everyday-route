@@ -7,12 +7,12 @@
 api/                FastAPI (8001)
   app/              서버가 돌 때 쓰는 것
     main.py           주소만 (받고 → options · jobs · detail · places 부르고 → 돌려주기)
-    options.py        입력 트리(사는 곳 → 받는 사람 나·자녀·부모님 → 사람마다 → 우리 집), 상황 검사,
+    options.py        입력 트리(필수: 사는 곳 · 받는 사람 하나(나·자녀·부모님) · 나이 / 선택: 나머지, 안 채우면 모름), 상황 검사,
                       상황 → 받는 사람별 정보 · 우리 집 코드(1인가구 · 한부모 · 다자녀 · 무주택은 계산)
     search.py         1차 거르기: 지역 · 사용자구분 · 지원조건 코드 (나이 코드는 고른 사람 중 한 명이라도 맞으면 통과, AI 없음)
     jobs.py           판정 작업: 저장된 조건 찾기 → 없는 것만 LLM 뽑기 → judge 로 판정, 작업 보관 (메모리, 같은 상황은 1시간 재사용)
     ai.py             LLM 조건 뽑기: extract.json 읽기 → 프롬프트 → claude -p (Haiku) → 결과 다듬기(normalize)
-    judge.py          뽑은 조건 JSON 을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨 (화면에는 해당만, jobs.view)
+    judge.py          뽑은 조건 JSON 을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 해당 안 됨 (모름은 거르지 않고 depends 로 남겨 결과 탭으로)
     cache.py          LLM 이 뽑은 조건 저장소 (메모리, 키 = 뽑기 버전 + 지원대상 + 선정기준 해시). 나중에 Redis 로 시험
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
     places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
@@ -35,7 +35,7 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
 |---|---|---|
 | `/` 입력 (트리) | `GET /options` | 고를 수 있는 구 · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
-| `/results` 결과 (목록 \| 지도 탭, `?view=map`) | `POST /results` | 조건으로 거른 뒤 저장된 조건으로 바로 판정하고, 저장 안 된 서비스만 LLM 뽑기를 시작해 `job_id`·지금 상태 (같은 상황이면 1시간 동안 같은 작업) |
+| `/results` 결과 (목록 \| 지도 탭 `?view=map`, 모르는 정보별 탭 `?only=`, 소득 구간 필터 `?inc=`) | `POST /results` | 조건으로 거른 뒤 저장된 조건으로 바로 판정하고, 저장 안 된 서비스만 LLM 뽑기를 시작해 `job_id`·지금 상태 (같은 상황이면 1시간 동안 같은 작업) |
 | `/results/part?job=` 결과 본문 (판단 중 1초마다) | `GET /results/jobs/{job_id}` | 지금까지 판단한 결과 · 진행(`status` running\|done\|failed, `judged`/`searched`, `done_calls`/`llm_calls`) · 측정(`first_seconds`, `seconds`, `cost_usd`, `tokens_in`·`tokens_out`) |
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 뽑은 조건(저장됨 · LLM, 글 해시) → 조건마다 충족/불충족/모름 → 최종 |

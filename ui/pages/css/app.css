@@ -152,3 +152,14 @@ fieldset[hidden] { display: none; }
 .badge.chk { background: var(--bg); color: var(--sub); }
 .form-error { color: #c62828; font-size: 13px; margin-bottom: 8px; text-align: center; }
 .need { border-radius: 12px; outline: 2px solid #f3b4b4; outline-offset: 4px; }
+
+/* 입력: 필수 · 선택 나누기 */
+.part-title { font-size: 15px; font-weight: 700; margin: 22px 0 4px; }
+.part-sub { font-size: 13px; color: #5d6470; margin-bottom: 4px; }
+.optional { border-top: 1px dashed var(--line); margin-top: 22px; }
+/* 결과: 모르는 정보별 탭 · 소득 필터 */
+.depend-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.depend-tabs a { border: 1px solid var(--line); border-radius: 999px; padding: 6px 11px; font-size: 13px; color: #5d6470; text-decoration: none; background: #fff; }
+.depend-tabs a.on { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); font-weight: 600; }
+.filter-label { font-size: 12px; color: #5d6470; margin: 4px 0 6px; }
+.card .unknown { font-size: 12px; color: #8a6d00; margin-top: 4px; }

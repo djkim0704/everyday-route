@@ -3,7 +3,8 @@
 1. 1차 거르기(search.run) 뒤 서비스마다 글 해시로 저장소(cache)를 찾는다 → 있으면 바로 판정
 2. 없는 것만(글이 같은 것은 하나로) 첫 묶음 FIRST_CHUNK 개, 나머지 EXTRACT_CHUNK 개씩 ai.extract 에 보내고
    PARALLEL 개까지 앞 묶음부터 동시에 돌린다. 받은 조건은 다듬어(ai.normalize) 저장하고 판정한다
-   판정은 서비스의 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다 (자녀 둘이면 둘 다 보고 맞는 아이 기준).
+   판정은 서비스의 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다 (자녀 둘이면 둘 다 보고 맞는 아이 기준,
+   둘 다 해당이면 모르는 조건(depends)이 적은 쪽).
    고르지 않은 받는 사람의 서비스(예: 자녀를 안 골랐는데 자녀 대상)는 결과에 안 보인다 (other_target 개수만)
 3. 묶음 호출이 실패하거나 LLM 이 서비스를 빠뜨리면 작업은 failed (다시 묻거나 다른 방법으로 대신하지 않는다)
 
@@ -21,8 +22,7 @@ from api.app import ai, cache, judge, options, search, store
 FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))   # 첫 결과를 빨리 띄우려고 첫 묶음만 작게
 EXTRACT_CHUNK = int(os.environ.get("EXTRACT_CHUNK", "5"))
 PARALLEL = int(os.environ.get("JUDGE_PARALLEL", "12"))
-VERDICT_ORDER = {"해당": 0, "아마 해당": 1, "확인 필요": 2, "해당 안 됨": 3}
-SHOWN = "해당"   # 화면(items · 지도)에는 이 판정만. 나머지는 counts 와 판정 과정에만
+VERDICTS = (judge.YES_VERDICT, judge.NO_VERDICT)   # 화면(items · 지도)에는 해당만
 TTL = 60 * 60
 
 
@@ -83,14 +83,16 @@ class Job:
         best, person = None, None
         for p in judge.candidates(self.profile, for_):
             v = judge.judge(judge.context(self.profile, p), data["lines"])
-            if best is None or VERDICT_ORDER[v["verdict"]] < VERDICT_ORDER[best["verdict"]]:
+            rank = (v["verdict"] != judge.YES_VERDICT, len(v["depends"]))
+            if best is None or rank < (best["verdict"] != judge.YES_VERDICT, len(best["depends"])):
                 best, person = v, p
         if best is None:
-            best = {"verdict": "해당 안 됨", "reason": f"{judge.FOR_LABELS[for_]} 대상 지원금이에요 (고르지 않음).",
-                    "perks": []}
+            best = {"verdict": judge.NO_VERDICT, "reason": f"{judge.FOR_LABELS[for_]} 대상 지원금이에요 (고르지 않음).",
+                    "perks": [], "depends": [], "income_max": None}
         self.sources[s["서비스ID"]] = {"source": source, "hash": k, "for": for_, "lines": data["lines"],
                                       "places": data["places"], "person": person}
         self.verdicts[s["서비스ID"]] = {"verdict": best["verdict"], "reason": best["reason"], "perks": best["perks"],
+                                       "depends": best["depends"], "income_max": best["income_max"],
                                        "for": for_, "person": person["label"] if person else None}
 
     async def _ask(self, chunk: list[dict]) -> None:
@@ -142,8 +144,10 @@ class Job:
 
     def view(self) -> dict:
         """지금까지 판정한 결과. items 는 '해당'만 (서울시·자치구 먼저), counts 는 판정마다 개수,
-        other_target 은 고르지 않은 받는 사람 대상 개수"""
-        items, counts, other = [], {k: 0 for k in VERDICT_ORDER}, 0
+        depends 는 모르는 조건 종류별 개수(결과 화면 탭), other_target 은 고르지 않은 받는 사람 대상 개수.
+        item 의 depends: 모르는 조건 종류 · income_fits: 들 수 있는 소득 구간 (소득 필터용)"""
+        items, counts, other = [], {k: 0 for k in VERDICTS}, 0
+        depends = {k: 0 for k in judge.DEPENDS}
         for s in self.rows:
             v = self.verdicts.get(s["서비스ID"])
             if not v:
@@ -152,9 +156,12 @@ class Job:
                 other += 1
                 continue
             counts[v["verdict"]] += 1
-            if v["verdict"] == SHOWN:
+            if v["verdict"] == judge.YES_VERDICT:
                 items.append({**search.summary(s), "verdict": v["verdict"], "reason": v["reason"],
-                              "for": v["for"], "person": v["person"], "places": self.sources[s["서비스ID"]]["places"]})
+                              "for": v["for"], "person": v["person"], "places": self.sources[s["서비스ID"]]["places"],
+                              "depends": v["depends"], "income_fits": judge.income_fits(v["income_max"])})
+                for d in v["depends"]:
+                    depends[d] += 1
         items.sort(key=lambda i: not i["is_local"])
         now = self.finished_at or time.monotonic()
         return {
@@ -162,6 +169,7 @@ class Job:
             "error": f"조건 뽑기에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
             "people": self.people(), "other_target": other,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
+            "depends": {k: n for k, n in depends.items() if n}, "depend_labels": judge.DEPENDS,
             "cache_hits": self.cache_hits, "llm_calls": len(self.chunks), "done_calls": self.done_calls,
             "first_seconds": round(self.first_at - self.started, 1) if self.first_at else None,
             "seconds": round(now - self.started, 1),
@@ -176,7 +184,7 @@ class Job:
             return None
         src = self.sources[benefit_id]
         return {"id": benefit_id, "name": s.get("서비스명"), "target": s.get("지원대상"), "criteria": s.get("선정기준"),
-                "verdict": v["verdict"], "reason": v["reason"], "perks": v["perks"],
+                "verdict": v["verdict"], "reason": v["reason"], "perks": v["perks"], "depends": v["depends"],
                 "source": src["source"], "hash": src["hash"][:12], "lines": src["lines"],
                 "for": judge.FOR_LABELS[src["for"]], "person": v["person"],
                 "steps": judge.explain(judge.context(self.profile, src["person"]), src["lines"]) if src["person"] else []}

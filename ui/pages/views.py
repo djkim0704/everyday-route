@@ -2,9 +2,11 @@
 
 /  입력  →  /results  결과(목록 | 지도 탭)  →  /results/{id}  상세
 결과는 api 가 백그라운드로 판단하고, 화면은 /results/part 를 1초마다 불러 쌓인 결과로 바꾼다.
-결과에는 '해당'만 온다 (api jobs.view).
+결과에는 '해당'만 온다 (api jobs.view). 입력하지 않은 정보는 거르지 않으므로, 목록은 모르는 정보별 탭(?only=)과
+소득 구간 필터(?inc=)로 나눠 본다. 탭 · 필터는 주소에 두어 1초마다 다시 그려도 유지된다.
 """
 import json
+from urllib.parse import urlencode
 from django.core.cache import cache
 from django.conf import settings
 from django.http import Http404, JsonResponse
@@ -63,7 +65,7 @@ def _rows(q, kind: str, limit: int) -> list[dict]:
 
 def _from_form(q) -> dict:
     """입력 트리(POST) → api 의 profile. 닫힌 가지는 화면이 보내지 않는다"""
-    targets = q.getlist("targets")
+    targets = q.getlist("targets")[:1]   # 받는 사람은 하나
     me = None
     if "self" in targets and _int(q.get("me_age")) is not None:
         me = {"age": _int(q.get("me_age")), "sex": q.get("me_sex") or None, "work": q.get("me_work") or None,
@@ -97,16 +99,51 @@ def _tags(data, profile, filters):
     return tags
 
 
-def _body(data, profile, view):
-    """결과 본문(_results_body.html)에 넘길 값: 받는 사람별 묶음, 입력 태그, 진행 · 측정 값"""
+def _filters(data, q, filters):
+    """모르는 정보별 탭(only)과 소득 구간 필터(inc). 고른 것으로 거른 목록과 탭 · 필터 링크를 돌려준다"""
+    only, inc = q.get("only", "all"), q.get("inc", "")
+    labels = data.get("depend_labels", {})
+    if only not in ("all", "clear") and only not in data.get("depends", {}):
+        only = "all"
+    income_labels = (filters or {}).get("income", {})
+    if inc not in income_labels or "income" not in data.get("depends", {}):
+        inc = ""
+
+    def href(**kw):
+        params = {"view": "list", "only": only, "inc": inc, **kw}
+        return "?" + urlencode({k: v for k, v in params.items() if v and v not in ("all", "list")})
+
+    items = [i for i in data["items"] if not inc or inc in i.get("income_fits", [])]
+    tabs = [{"label": "전체", "count": len(items), "on": only == "all", "href": href(only="all")},
+            {"label": "조건 다 맞음", "count": sum(1 for i in items if not i["depends"]), "on": only == "clear",
+             "href": href(only="clear")}]
+    tabs += [{"label": labels.get(k, k) + ("" if k == "other" else " 모름"), "count": sum(1 for i in items if k in i["depends"]), "on": only == k,
+              "href": href(only=k)} for k in data.get("depends", {})]
+    if only == "clear":
+        items = [i for i in items if not i["depends"]]
+    elif only != "all":
+        items = [i for i in items if only in i["depends"]]
+    incomes = []
+    if "income" in data.get("depends", {}):
+        incomes = [{"label": "소득 전체", "on": not inc, "href": href(inc="")}]
+        incomes += [{"label": v, "on": inc == k, "href": href(inc=k)} for k, v in income_labels.items()]
+    for i in items:
+        i["unknown"] = " · ".join(labels.get(d, d) for d in i["depends"])
+    return items, tabs, incomes
+
+
+def _body(data, profile, view, q):
+    """결과 본문(_results_body.html)에 넘길 값: 탭 · 필터로 거른 목록의 받는 사람별 묶음, 입력 태그, 진행 · 측정 값"""
     filters, _ = _options()
+    items, tabs, incomes = _filters(data, q, filters)
     groups = []
     for person in data.get("people", []):
-        items = [i for i in data["items"] if i.get("person") == person]
-        if items:
-            groups.append({"title": person, "items": items})
+        mine = [i for i in items if i.get("person") == person]
+        if mine:
+            groups.append({"title": person, "items": mine})
     return {
         "data": data, "view": view, "tags": _tags(data, profile, filters), "groups": groups,
+        "tabs": tabs, "incomes": incomes, "shown": len(items),
         "running": data["status"] == "running",
         "progress": round(100 * data["judged"] / data["searched"]) if data["searched"] else 100,
     }
@@ -126,7 +163,7 @@ def results(request):
     data, err = api.call("POST", "/results", json=profile)
     ctx = {"error": err or (data and data["error"]), "kakao_js_key": settings.KAKAO_JS_KEY}
     if data:
-        ctx.update(_body(data, profile, view))
+        ctx.update(_body(data, profile, view, request.GET))
     return render(request, "results.html", ctx)
 
 
@@ -140,7 +177,7 @@ def results_part(request):
     data, err = api.call("GET", f"/results/jobs/{job}")
     if err:
         return render(request, "_error.html", {"error": err})
-    return render(request, "_results_body.html", {**_body(data, profile, view), "error": data["error"]})
+    return render(request, "_results_body.html", {**_body(data, profile, view, request.GET), "error": data["error"]})
 
 
 def results_map(request):

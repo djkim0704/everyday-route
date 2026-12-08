@@ -1,4 +1,5 @@
 """1차 거르기: 지역 · 사용자구분 · 지원조건 코드로 내 상황에 안 맞는 서비스를 뺀다 (AI 없음).
+모르는 정보(답하지 않은 것)로는 빼지 않는다: 코드 그룹은 아는 코드로만 '아님'을 판단한다.
 
 서비스 dict 는 공공서비스 API 원본 그대로(한글 키)다.
 """
@@ -8,7 +9,7 @@ SEOUL_GU = ["종로구", "중구", "용산구", "성동구", "광진구", "동�
             "도봉구", "노원구", "은평구", "서대문구", "마포구", "양천구", "강서구", "구로구", "금천구",
             "영등포구", "동작구", "관악구", "서초구", "강남구", "송파구", "강동구"]
 
-# 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y여야 통과한다.
+# 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y거나 모르는 코드가 있어야 통과한다.
 GROUP_TARGET = ["JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316",
                 "JA0317", "JA0318", "JA0319", "JA0320", "JA0326", "JA0327",
                 "JA0328", "JA0329", "JA0330"]
@@ -41,18 +42,19 @@ def _user_type_ok(s):
     return bool(kinds & {"개인", "가구"})
 
 
-def _group_ok(c, group, mine, none_code=None):
-    """코드 그룹 하나를 검사한다. Y가 없거나, '해당사항없음'이 Y거나, 내 코드와 겹치면 통과"""
+def _group_ok(c, group, mine, known, none_code=None):
+    """코드 그룹 하나를 검사한다. Y가 없거나, '해당사항없음'이 Y거나, 내 코드와 겹치거나,
+    Y 인 코드 중 내가 해당하는지 모르는 것(known 에 없음)이 있으면 통과"""
     on = [k for k in group if c.get(k) == "Y"]
     if not on:
         return True
     if none_code and c.get(none_code) == "Y":
         return True
-    return bool(set(on) & mine)
+    return bool(set(on) & mine) or any(k not in known for k in on)
 
 
-def _cond_ok(c, me, persons, codes):
-    """지원조건 코드로 거른다: 나이 범위 · 성별(고른 사람 중 한 명이라도 맞으면), 대상·가구·소득 그룹, 사업자 전용 여부.
+def _cond_ok(c, me, persons, codes, known):
+    """지원조건 코드로 거른다: 나이 범위 · 성별(고른 사람 중 한 명이라도 맞으면, 모르면 통과), 대상·가구·소득 그룹, 사업자 전용 여부.
     나이 코드는 누구 나이인지 적혀 있지 않아서 고른 사람 모두와 비교한다 (자녀 나이 0~6 → 자녀가 맞으면 통과)"""
     lo, hi = c.get("JA0110"), c.get("JA0111")
     ages = [0 if p["age"] is None else p["age"] for p in persons]
@@ -60,15 +62,16 @@ def _cond_ok(c, me, persons, codes):
         if not any((lo is None or a >= lo) and (hi is None or a <= hi) for a in ages):
             return False
     sexes = {p["sex"] for p in persons if p.get("sex")}
+    known_sex = bool(persons) and all(p.get("sex") for p in persons)   # 성별을 모르는 사람(자녀 · 부모님 · 답 안 함)이 있으면 거르지 않음
     only_male = c.get("JA0101") == "Y" and c.get("JA0102") != "Y"
     only_female = c.get("JA0102") == "Y" and c.get("JA0101") != "Y"
-    if sexes and ((only_male and "M" not in sexes) or (only_female and "F" not in sexes)):
+    if known_sex and ((only_male and "M" not in sexes) or (only_female and "F" not in sexes)):
         return False
-    if not _group_ok(c, GROUP_TARGET, codes, TARGET_NONE):
+    if not _group_ok(c, GROUP_TARGET, codes, known, TARGET_NONE):
         return False
-    if not _group_ok(c, GROUP_HOUSE, codes, HOUSE_NONE):
+    if not _group_ok(c, GROUP_HOUSE, codes, known, HOUSE_NONE):
         return False
-    if me.get("income") and not _group_ok(c, GROUP_INCOME, {me["income"]}):
+    if me.get("income") and not _group_ok(c, GROUP_INCOME, {me["income"]}, set(GROUP_INCOME)):
         return False
     # 사업자 대상 코드만 있는 서비스는 개인 MVP에서 뺀다
     if any(c.get(k) == "Y" for k in GROUP_BIZ) and not set(GROUP_BIZ) & codes:
@@ -85,11 +88,13 @@ def is_local(s):
 def run(me: dict, services: list[dict], conds: dict) -> list[dict]:
     """조건에 맞는 서비스만 (me = profile), 서울시 · 자치구 것 먼저 그다음 조회수 순"""
     persons = [p for group in people(me).values() for p in group]
-    codes = set(house_codes(me)).union(*(p["codes"] for p in persons))
+    house = house_codes(me)
+    codes = house["yes"].union(*(p["codes"] for p in persons))
+    known = house["known"].union(*(p["known"] for p in persons))
     out = []
     for s in services:
         c = conds.get(s["서비스ID"])
-        if c and _region_ok(s, me["district"]) and _user_type_ok(s) and _cond_ok(c, me, persons, codes):
+        if c and _region_ok(s, me["district"]) and _user_type_ok(s) and _cond_ok(c, me, persons, codes, known):
             out.append(s)
     # 서울시·자치구 서비스를 먼저, 그다음 조회수 순
     out.sort(key=lambda s: (not is_local(s), -(s.get("조회수") or 0)))

@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 from api.app import ai, jobs, store  # noqa: E402
 
 BENCH = ROOT / "bench"
-POSITIVE = {"해당"}   # 화면에 보이는 판정 (jobs.SHOWN)
+POSITIVE = {"해당"}   # 화면에 보이는 판정 (judge.YES_VERDICT)
 
 
 def _config(args) -> dict:
@@ -70,7 +70,7 @@ def _name(sid: str) -> str:
 
 def report(results: list[dict], base: dict | None) -> None:
     """측정 표와 기준 비교를 출력한다"""
-    head = f"{'예시':<32} {'거름':>4} {'호출':>5} {'첫 결과':>7} {'전체':>6} {'비용':>8} {'입력tok':>8} {'출력tok':>8}  해당/아마/확인/안됨"
+    head = f"{'예시':<32} {'거름':>4} {'호출':>5} {'첫 결과':>7} {'전체':>6} {'비용':>8} {'입력tok':>8} {'출력tok':>8}  해당/안됨"
     print(head + "\n" + "-" * len(head))
     for r in results:
         c = r["counts"]
@@ -78,7 +78,7 @@ def report(results: list[dict], base: dict | None) -> None:
         first = "-" if r["first_seconds"] is None else f"{r['first_seconds']}s"
         print(f"{r['id']:<32} {r['searched']:>4} {calls:>5} {first:>7} {r['seconds']:>5}s "
               f"${r['cost_usd']:<7} {r['tokens_in']:>8} {r['tokens_out']:>8}  "
-              f"{c['해당']}/{c['아마 해당']}/{c['확인 필요']}/{c['해당 안 됨']}")
+              f"{c['해당']}/{c['해당 안 됨']}")
     total = lambda k: round(sum(r[k] for r in results), 4)  # noqa: E731
     print(f"{'합계':<32} {'':>4} {'':>5} {'':>7} {total('seconds'):>5}s ${total('cost_usd'):<7} "
           f"{total('tokens_in'):>8} {total('tokens_out'):>8}")

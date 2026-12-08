@@ -1,7 +1,10 @@
 """입력 화면에서 고를 수 있는 것(트리)과 화면에서 온 상황 검사, 상황 → 받는 사람별 정보.
 
-입력은 트리: 사는 곳 → 누구를 위한 지원금인지(targets: self · child · parent) → 고른 사람마다 묻는 것 → 우리 집.
-profile: {district, targets[list], me{age, sex, work, codes} | None, children[{age | None(태어날 아이), disabled}],
+입력은 트리: 사는 곳 → 누구를 위한 지원금인지(targets: self · child · parent 중 하나) → 그 사람 정보 → 우리 집.
+필수: 사는 곳 · 받는 사람 · 그 사람 나이. 나머지는 선택이고, 답하지 않은 것은 '모름'이다.
+모름은 거르지 않는다 (1차 거르기 · 판정 모두 통과, 결과에서 그 정보별 탭으로 나뉨). 그래서 코드마다
+'있음(yes)'과 '아는지(known)'를 같이 들고 다닌다: known 에 없는 코드는 모름.
+profile: {district, targets[하나], me{age, sex, work, codes} | None, children[{age | None(태어날 아이), disabled}],
           parents[{age, together, disabled, care}], spouse(bool | None), kids(none|one|many | None, 자녀를 안 골랐을 때),
           pregnancy(키 | None), income(JA02xx | None), housing(키 | None), codes[우리 집 해당 코드]}
 """
@@ -36,8 +39,8 @@ ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째"]
 def check(profile: dict) -> None:
     """고른 값이 목록에 있는지, 고른 받는 사람의 정보가 있는지 본다. 아니면 BadProfile"""
     targets = profile.get("targets") or []
-    if not targets or any(t not in TARGETS for t in targets):
-        raise BadProfile("누구를 위한 지원금인지 하나 이상 골라 주세요")
+    if len(targets) != 1 or targets[0] not in TARGETS:
+        raise BadProfile("누구를 위한 지원금인지 하나만 골라 주세요")
     me = profile.get("me")
     if "self" in targets and not me:
         raise BadProfile("'나'를 골랐으면 내 나이를 알려 주세요")
@@ -66,27 +69,40 @@ def _kid_count(profile: dict) -> int | None:
     return {"none": 0, "one": 1, "many": 2}.get(profile.get("kids"))
 
 
-def house_codes(profile: dict) -> set[str]:
-    """우리 집 코드: 고른 것 + 계산한 것 (1인가구 · 한부모 · 다자녀 · 무주택 · 임신·출산)"""
-    codes = set(profile.get("codes") or [])
+def house_codes(profile: dict) -> dict[str, set[str]]:
+    """우리 집 코드 {yes: 해당하는 것, known: 해당 여부를 아는 것}. 고른 것 + 계산한 것
+    (1인가구 · 한부모 · 다자녀 · 무주택 · 임신·출산). 배우자 · 자녀 수 · 집 · 임신을 답하지 않았으면 그 코드는 모름"""
+    yes = set(profile.get("codes") or [])
+    known = set(HOUSE_CODES)                       # 체크 칸: 안 골랐으면 아님
     kids = _kid_count(profile)
+    spouse = profile.get("spouse")
     children = profile.get("children") if "child" in (profile.get("targets") or []) else []
     parent_together = any(p.get("together") for p in profile.get("parents") or [])
-    if profile.get("spouse") is False and kids == 0 and not parent_together:
-        codes.add(SINGLE)
-    if profile.get("spouse") is False and kids:
-        codes.add(SINGLE_PARENT)
-    if kids and kids >= 2:
-        codes.add(MANY_KIDS)
-    if profile.get("housing") and profile["housing"] != "own":
-        codes.add(NO_HOUSE)
-    if profile.get("pregnancy") in PREGNANCY_CODES:
-        codes.add(PREGNANCY_CODES[profile["pregnancy"]])
+    if spouse is not None and kids is not None:
+        known |= {SINGLE, SINGLE_PARENT}
+        if spouse is False and kids == 0 and not parent_together:
+            yes.add(SINGLE)
+        if spouse is False and kids:
+            yes.add(SINGLE_PARENT)
+    if kids is not None:
+        known.add(MANY_KIDS)
+        if kids >= 2:
+            yes.add(MANY_KIDS)
+    if profile.get("housing"):
+        known.add(NO_HOUSE)
+        if profile["housing"] != "own":
+            yes.add(NO_HOUSE)
+    if profile.get("pregnancy"):
+        known |= set(PREGNANCY_CODES.values())
+        if profile["pregnancy"] in PREGNANCY_CODES:
+            yes.add(PREGNANCY_CODES[profile["pregnancy"]])
     if any(c.get("age") is None for c in children or []):
-        codes.add(PREGNANCY_CODES["pregnant"])
+        known.add(PREGNANCY_CODES["pregnant"])
+        yes.add(PREGNANCY_CODES["pregnant"])
     if any(c.get("age") == 0 for c in children or []):
-        codes.add(PREGNANCY_CODES["birth"])
-    return codes
+        known.add(PREGNANCY_CODES["birth"])
+        yes.add(PREGNANCY_CODES["birth"])
+    return {"yes": yes, "known": known}
 
 
 def _age_text(age) -> str:
@@ -95,27 +111,30 @@ def _age_text(age) -> str:
 
 def people(profile: dict) -> dict[str, list[dict]]:
     """받는 사람별 정보. {self: [사람], child: [...], parent: [...]} (고른 사람만)
-    사람: {role, label, age(None = 모름 · 태어날 아이), sex, work, codes(set)}"""
+    사람: {role, label, age(None = 모름 · 태어날 아이), sex, work, codes(해당하는 코드), known(해당 여부를 아는 코드)}"""
     targets = profile.get("targets") or []
     out = {t: [] for t in TARGETS}
     me = profile.get("me")
     if "self" in targets and me:
-        codes = set(me.get("codes") or [])
-        if me.get("work") in WORK_CODES:
-            codes.add(WORK_CODES[me["work"]])
+        codes, known = set(me.get("codes") or []), set(SELF_CODES)   # 체크 칸: 안 골랐으면 아님
+        if me.get("work"):                                             # 하는 일을 답했을 때만 일 · 학생 코드를 안다
+            known |= set(WORK_CODES.values())
+            if me["work"] in WORK_CODES:
+                codes.add(WORK_CODES[me["work"]])
         out["self"].append({"role": "self", "label": f"나 · {_age_text(me['age'])}", "age": me["age"],
-                            "sex": me.get("sex"), "work": me.get("work"), "codes": codes})
+                            "sex": me.get("sex"), "work": me.get("work"), "codes": codes, "known": known})
     if "child" in targets:
         for i, c in enumerate(profile.get("children") or []):
             name = "태어날 아이" if c.get("age") is None else f"{ORDINAL[i] if i < len(ORDINAL) else f'{i + 1}번째'} · 만 {c['age']}세"
             out["child"].append({"role": "child", "label": name, "age": c.get("age"), "sex": None, "work": None,
-                                 "codes": {DISABLED} if c.get("disabled") else set()})
+                                 "codes": {DISABLED} if c.get("disabled") else set(), "known": {DISABLED}})
     if "parent" in targets:
         many = len(profile.get("parents") or []) > 1
         for i, p in enumerate(profile.get("parents") or []):
             codes = ({DISABLED} if p.get("disabled") else set()) | ({CHRONIC} if p.get("care") else set())
             out["parent"].append({"role": "parent", "label": f"부모님{f' {i + 1}' if many else ''} · 만 {p['age']}세",
-                                  "age": p["age"], "sex": None, "work": None, "codes": codes})
+                                  "age": p["age"], "sex": None, "work": None, "codes": codes,
+                                  "known": {DISABLED, CHRONIC}})
     return out
 
 

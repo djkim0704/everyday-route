@@ -2,101 +2,112 @@
 {% block content %}
 <div class="top"><h1>받을 수 있는 지원금 찾기</h1></div>
 <div class="hello">누구를 위한 지원금을<br>찾을까요?</div>
-<div class="hello-sub">고른 사람에 맞춰 물어볼 것이 늘어나요.</div>
+<div class="hello-sub">필수는 사는 곳 · 받는 사람 · 나이뿐이에요. 나머지는 채울수록 결과가 정확해져요.</div>
 
 {% if opts %}
 <form action="{% url 'results' %}" method="post">{% csrf_token %}
+  {# ── 필수: 사는 곳 · 받는 사람 · 그 사람 나이 ── #}
+  <div class="part-title">필수 입력</div>
   <div class="label">사는 곳 (서울)</div>
   <select name="district" required>
     {% for d in opts.districts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
   </select>
 
-  <div class="label">누구를 위한 지원금인가요? <span class="label-sub">여러 명 골라도 돼요</span></div>
+  <div class="label">누구를 위한 지원금인가요? <span class="label-sub">하나만 골라요</span></div>
   <div class="chips">
     {% for k, v in opts.targets.items %}
-    <label class="chip"><input type="checkbox" name="targets" value="{{ k }}" data-branch="{{ k }}"><span>{{ v }}</span></label>
+    <label class="chip"><input type="radio" name="targets" value="{{ k }}" required><span>{{ v }}</span></label>
     {% endfor %}
   </div>
 
-  {# ── 나 ── #}
   <fieldset class="tree" data-for="self" hidden disabled>
     <div class="tree-title">나</div>
-    <div class="label">만 나이 · 성별</div>
-    <div class="row">
-      <input class="input" type="number" name="me_age" min="0" max="120" placeholder="만 나이" required>
-      <select name="me_sex">
-        <option value="">성별 선택 안 함</option>
-        <option value="M">남성</option>
-        <option value="F">여성</option>
-      </select>
-    </div>
-    <div class="label">지금 하는 일</div>
-    <div class="chips">
-      {% for k, v in opts.work.items %}
-      <label class="chip"><input type="radio" name="me_work" value="{{ k }}"><span>{{ v }}</span></label>
-      {% endfor %}
-    </div>
-    <div class="label">해당하면</div>
-    <div class="chips">
-      {% for k, v in opts.self_codes.items %}
-      <label class="chip"><input type="checkbox" name="me_codes" value="{{ k }}"><span>{{ v }}</span></label>
-      {% endfor %}
-    </div>
+    <div class="label">만 나이</div>
+    <input class="input" type="number" name="me_age" min="0" max="120" placeholder="만 나이" required>
   </fieldset>
 
-  {# ── 자녀 ── #}
   <fieldset class="tree" data-for="child" hidden disabled>
-    <div class="tree-title">자녀</div>
+    <div class="tree-title">자녀 <span class="label-sub">나이는 필수, 장애는 선택</span></div>
     <div class="people" id="children"></div>
     <button class="btn line sm" type="button" data-add="child">+ 자녀 추가</button>
   </fieldset>
 
-  {# ── 부모님 ── #}
   <fieldset class="tree" data-for="parent" hidden disabled>
-    <div class="tree-title">부모님</div>
+    <div class="tree-title">부모님 <span class="label-sub">나이는 필수, 나머지는 선택</span></div>
     <div class="people" id="parents"></div>
     <button class="btn line sm" type="button" data-add="parent">+ 한 분 더</button>
   </fieldset>
 
-  {# ── 우리 집 (늘) ── #}
-  <fieldset class="tree home" hidden disabled data-home>
-    <div class="tree-title">우리 집</div>
-    <div class="label">배우자</div>
-    <div class="chips">
-      <label class="chip"><input type="radio" name="spouse" value="yes" required><span>있음</span></label>
-      <label class="chip"><input type="radio" name="spouse" value="no"><span>없음</span></label>
-    </div>
-    <fieldset class="sub" data-kids>
-      <div class="label">자녀</div>
+  {# ── 선택: 안 채우면 모름 → 거르지 않고 결과에서 그 정보별 탭으로 ── #}
+  <div class="optional" data-optional hidden>
+    <div class="part-title">선택 입력</div>
+    <div class="part-sub">안 채운 정보는 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
+
+    <fieldset class="tree" data-for="self" hidden disabled>
+      <div class="tree-title">나</div>
+      <div class="label">성별</div>
       <div class="chips">
-        {% for k, v in opts.kids.items %}
-        <label class="chip"><input type="radio" name="kids" value="{{ k }}"{% if forloop.first %} required{% endif %}><span>{{ v }}</span></label>
+        <label class="chip"><input type="radio" name="me_sex" value="" checked><span>선택 안 함</span></label>
+        <label class="chip"><input type="radio" name="me_sex" value="M"><span>남성</span></label>
+        <label class="chip"><input type="radio" name="me_sex" value="F"><span>여성</span></label>
+      </div>
+      <div class="label">지금 하는 일</div>
+      <div class="chips">
+        <label class="chip"><input type="radio" name="me_work" value="" checked><span>선택 안 함</span></label>
+        {% for k, v in opts.work.items %}
+        <label class="chip"><input type="radio" name="me_work" value="{{ k }}"><span>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+      <div class="label">해당하면</div>
+      <div class="chips">
+        {% for k, v in opts.self_codes.items %}
+        <label class="chip"><input type="checkbox" name="me_codes" value="{{ k }}"><span>{{ v }}</span></label>
         {% endfor %}
       </div>
     </fieldset>
-    <div class="label">임신 · 출산</div>
-    <div class="chips">
-      {% for k, v in opts.pregnancy.items %}
-      <label class="chip"><input type="radio" name="pregnancy" value="{{ k }}"><span>{{ v }}</span></label>
-      {% endfor %}
-    </div>
-    <div class="label">가구 소득 (기준 중위소득 대비)</div>
-    <select name="income">
-      <option value="">잘 모르겠어요</option>
-      {% for k, v in opts.income.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
-    </select>
-    <div class="label">사는 집</div>
-    <select name="housing">
-      <option value="">말하지 않을래요</option>
-      {% for k, v in opts.housing.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
-    </select>
-    <div class="label">해당하면</div>
-    <div class="chips">
-      {% for k, v in opts.house_codes.items %}
-      <label class="chip"><input type="checkbox" name="codes" value="{{ k }}"><span>{{ v }}</span></label>
-      {% endfor %}
-    </div>
-  </fieldset>
+
+    <fieldset class="tree home" hidden disabled data-home>
+      <div class="tree-title">우리 집</div>
+      <div class="label">배우자</div>
+      <div class="chips">
+        <label class="chip"><input type="radio" name="spouse" value="" checked><span>선택 안 함</span></label>
+        <label class="chip"><input type="radio" name="spouse" value="yes"><span>있음</span></label>
+        <label class="chip"><input type="radio" name="spouse" value="no"><span>없음</span></label>
+      </div>
+      <fieldset class="sub" data-kids>
+        <div class="label">자녀</div>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="kids" value="" checked><span>선택 안 함</span></label>
+          {% for k, v in opts.kids.items %}
+          <label class="chip"><input type="radio" name="kids" value="{{ k }}"><span>{{ v }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="label">임신 · 출산</div>
+      <div class="chips">
+        <label class="chip"><input type="radio" name="pregnancy" value="" checked><span>선택 안 함</span></label>
+        {% for k, v in opts.pregnancy.items %}
+        <label class="chip"><input type="radio" name="pregnancy" value="{{ k }}"><span>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+      <div class="label">가구 소득 (기준 중위소득 대비)</div>
+      <select name="income">
+        <option value="">잘 모르겠어요</option>
+        {% for k, v in opts.income.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+      </select>
+      <div class="label">사는 집</div>
+      <select name="housing">
+        <option value="">말하지 않을래요</option>
+        {% for k, v in opts.housing.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+      </select>
+      <div class="label">해당하면</div>
+      <div class="chips">
+        {% for k, v in opts.house_codes.items %}
+        <label class="chip"><input type="checkbox" name="codes" value="{{ k }}"><span>{{ v }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+  </div>
 
   <div class="foot"><div class="inner"><div class="form-error" id="form-error" hidden></div><button class="btn" type="submit">찾아보기</button></div></div>
 </form>
@@ -110,7 +121,7 @@
         <option value="unborn">태어날 아이</option>
         {% for n in ages %}<option value="{{ n }}">만 {{ n }}세</option>{% endfor %}
       </select>
-      <label class="chip"><input type="checkbox" data-name="disabled" value="1"><span>장애</span></label>
+      <label class="chip"><input type="checkbox" data-name="disabled" value="1"><span>장애 (선택)</span></label>
     </div>
   </div>
 </template>
@@ -132,7 +143,7 @@
   <div class="loading-sub">AI가 확인한 것부터 바로 보여 드려요.</div>
 </div>
 <script>
-  // 트리: 받는 사람을 고르면 그 가지가 열린다. 닫힌 가지는 disabled 라 보내지도 검사하지도 않는다
+  // 트리: 받는 사람(하나)을 고르면 그 가지와 선택 입력이 열린다. 닫힌 가지는 disabled 라 보내지도 검사하지도 않는다
   var form = document.querySelector("form");
   var ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째"];
   var LIMIT = {child: 8, parent: 4};
@@ -157,19 +168,19 @@
   }
 
   function update() {
-    var chosen = Array.from(form.querySelectorAll("[name=targets]:checked")).map(function (x) { return x.value; });
+    var picked = form.querySelector("[name=targets]:checked"), chosen = picked ? [picked.value] : [];
     document.querySelectorAll("fieldset[data-for]").forEach(function (box) { show(box, chosen.indexOf(box.dataset.for) >= 0); });
     ["child", "parent"].forEach(function (kind) {
       var list = document.getElementById(kind === "child" ? "children" : "parents");
       if (chosen.indexOf(kind) >= 0 && !list.children.length) addPerson(kind);
     });
+    document.querySelector("[data-optional]").hidden = !chosen.length;
     show(document.querySelector("[data-home]"), chosen.length > 0);
     show(document.querySelector("[data-kids]"), chosen.indexOf("child") < 0);   // 자녀를 골랐으면 넣은 수로 계산
   }
 
   // 빠진 칸이 있으면 무엇이 빠졌는지 아래에 적고 그 칸으로 옮긴다 (브라우저 안내만으로는 칩이 잘 안 보임)
-  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", spouse: "배우자 있음 · 없음을 골라 주세요",
-              kids: "자녀 수를 골라 주세요"};
+  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요"};
   function missing() {
     if (!form.querySelector("[name=targets]:checked")) return form.querySelector("[name=targets]");
     return form.querySelector(":invalid:not(fieldset)");

@@ -43,9 +43,42 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(search.run(unborn, services, conds)), 1)
 
 
+class UnknownTest(unittest.TestCase):
+    """답하지 않은 정보로는 거르지 않는다"""
+    SINGLE_ONLY = {"S001": {"JA0404": "Y"}}          # 1인가구 대상
+    WORKER_ONLY = {"S001": {"JA0326": "Y"}}          # 근로자 대상
+    FEMALE_ONLY = {"S001": {"JA0102": "Y"}}
+
+    def test_house_code_unknown_passes(self):
+        services = [_service(1)]
+        self.assertEqual(len(search.run(ME, services, self.SINGLE_ONLY)), 1)                       # 배우자 없음 · 자녀 없음 → 1인가구
+        self.assertEqual(search.run({**ME, "spouse": True}, services, self.SINGLE_ONLY), [])     # 배우자 있음 → 아님
+        self.assertEqual(len(search.run({**ME, "spouse": None}, services, self.SINGLE_ONLY)), 1)  # 모름 → 통과
+
+    def test_work_unknown_passes(self):
+        services = [_service(1)]
+        self.assertEqual(len(search.run(ME, services, self.WORKER_ONLY)), 1)                      # 하는 일 안 답함
+        jobseeker = {**ME, "me": {**ME["me"], "work": "jobseeker"}}
+        self.assertEqual(search.run(jobseeker, services, self.WORKER_ONLY), [])
+
+    def test_sex_unknown_passes(self):
+        services = [_service(1)]
+        self.assertEqual(search.run(ME, services, self.FEMALE_ONLY), [])                          # 나 · 남성
+        child = {**ME, "targets": ["child"], "me": None, "children": [{"age": 5}]}               # 자녀 성별은 안 물음
+        self.assertEqual(len(search.run(child, services, self.FEMALE_ONLY)), 1)
+
+    def test_house_codes_known(self):
+        h = options.house_codes({**ME, "spouse": None, "kids": None})
+        self.assertNotIn(options.SINGLE, h["known"])
+        self.assertNotIn(options.NO_HOUSE, h["known"])
+        h = options.house_codes({**ME, "housing": "monthly"})
+        self.assertEqual((options.SINGLE in h["yes"], options.NO_HOUSE in h["yes"]), (True, True))
+
+
 class CheckTest(unittest.TestCase):
     def test_chosen_target_needs_info(self):
         for bad in ({"targets": []}, {"targets": ["child"]}, {"targets": ["self"], "me": None},
+                    {"targets": ["self", "parent"], "parents": [{"age": 70}]},
                     {"me": {"age": 3, "work": "astronaut"}}, {"codes": ["JA0404"]}, {"kids": "seven"}):
             with self.assertRaises(options.BadProfile):
                 options.check({**ME, **bad})
