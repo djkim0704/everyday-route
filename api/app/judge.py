@@ -38,7 +38,7 @@ NOT_EXPRESSIBLE = {"group.soldier", "group.artist", "group.victim", "group.defec
 FOR_LABELS = {"self": "나", "child": "자녀", "parent": "부모님", "household": "가구"}
 NOBODY = {"role": None, "label": "", "age": None, "sex": None, "work": None, "codes": set(), "known": set()}   # 신청하는 나를 안 고름 → 모름
 # 사는 집(입력 '우리 집')으로 판정: 조건 → ({답: 상태}, 그 밖의 답일 때). 답이 없으면 모름
-HOUSING = {"housing.no_house": ({"own": NO}, YES),
+HOUSING = {"housing.no_house": ({"own": NO, "etc": UNKNOWN}, YES),   # 부모님 집 등: 내 집이 있는지 모름
            "housing.monthly": ({"monthly": YES}, NO),
            "housing.jeonse": ({"jeonse": YES}, NO),
            "housing.rent": ({"monthly": YES, "jeonse": YES, "own": NO}, UNKNOWN)}

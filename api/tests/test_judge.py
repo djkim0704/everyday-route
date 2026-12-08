@@ -65,6 +65,8 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.v(youth_no_house)["depends"], ["housing"])
         self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "housing": "monthly"}))["verdict"], "해당")
         self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "housing": "own"}))["verdict"], "해당 안 됨")
+        etc = self.v(youth_no_house, ctx({**PROFILE, "housing": "etc"}))      # 부모님 집 등: 무주택인지 모름
+        self.assertEqual((etc["verdict"], etc["depends"]), ("해당", ["housing"]))
 
     def test_assistance_inferred_from_income(self):
         self.assertEqual(self.v(line("기초생활수급자", BASIC))["depends"], ["assistance"])

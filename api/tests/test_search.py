@@ -71,6 +71,9 @@ class UnknownTest(unittest.TestCase):
         h = options.house_codes({**ME, "spouse": None, "kids": None})
         self.assertNotIn(options.SINGLE, h["known"])
         self.assertNotIn(options.NO_HOUSE, h["known"])
+        self.assertNotIn(options.NO_HOUSE, options.house_codes({**ME, "housing": "etc"})["known"])
+        parent = options.people({**ME, "targets": ["parent"], "parents": [{"age": 78, "disabled": True}]})["parent"][0]
+        self.assertEqual((parent["codes"], parent["known"]), ({"JA0328"}, {"JA0328"}))   # 부모님은 장애만 안다
         h = options.house_codes({**ME, "housing": "monthly"})
         self.assertEqual((options.SINGLE in h["yes"], options.NO_HOUSE in h["yes"]), (True, True))
 

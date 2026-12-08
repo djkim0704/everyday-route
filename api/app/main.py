@@ -58,7 +58,6 @@ class Parent(BaseModel):
     age: int = Field(ge=30, le=120)
     together: bool = False       # 같이 사는지
     disabled: bool = False
-    care: bool = False           # 장기요양 등급
 
 
 class Profile(BaseModel):

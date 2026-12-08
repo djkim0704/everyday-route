@@ -59,7 +59,7 @@ def _rows(q, kind: str, limit: int) -> list[dict]:
             elif _int(age) is not None:
                 out.append({"age": _int(age), "disabled": bool(q.get(f"child_{i}_disabled"))})
         elif _int(age) is not None:
-            out.append({"age": _int(age), **{k: bool(q.get(f"parent_{i}_{k}")) for k in ("together", "disabled", "care")}})
+            out.append({"age": _int(age), **{k: bool(q.get(f"parent_{i}_{k}")) for k in ("together", "disabled")}})
     return out
 
 

@@ -5,7 +5,7 @@
 모름은 거르지 않는다 (1차 거르기 · 판정 모두 통과, 결과에서 그 정보별 탭으로 나뉨). 그래서 코드마다
 '있음(yes)'과 '아는지(known)'를 같이 들고 다닌다: known 에 없는 코드는 모름.
 profile: {district, targets[하나], me{age, sex, work, codes} | None, children[{age | None(태어날 아이), disabled}],
-          parents[{age, together, disabled, care}], spouse(bool | None), kids(none|one|many | None, 자녀를 안 골랐을 때),
+          parents[{age, together, disabled}], spouse(bool | None), kids(none|one|many | None, 자녀를 안 골랐을 때),
           pregnancy(키 | None), income(JA02xx | None), housing(키 | None), codes[우리 집 해당 코드]}
 """
 
@@ -31,7 +31,7 @@ HOUSING = {"own": "자가", "jeonse": "전세", "monthly": "월세", "etc": "그
 # 고른 답 → 지원조건 코드 (1차 거르기 search · 판정 judge 가 쓴다). biz 는 코드가 없어 판정용 표시만
 WORK_CODES = {"student": "JA0320", "jobseeker": "JA0327", "worker": "JA0326", "biz": "biz"}
 PREGNANCY_CODES = {"pregnant": "JA0302", "infertile": "JA0301", "birth": "JA0303"}
-DISABLED, CHRONIC = "JA0328", "JA0330"
+DISABLED = "JA0328"
 SINGLE, SINGLE_PARENT, MANY_KIDS, NO_HOUSE = "JA0404", "JA0403", "JA0411", "JA0412"
 ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째"]
 
@@ -88,7 +88,7 @@ def house_codes(profile: dict) -> dict[str, set[str]]:
         known.add(MANY_KIDS)
         if kids >= 2:
             yes.add(MANY_KIDS)
-    if profile.get("housing"):
+    if profile.get("housing") and profile["housing"] != "etc":   # 그 밖에(부모님 집 등): 무주택인지 모름
         known.add(NO_HOUSE)
         if profile["housing"] != "own":
             yes.add(NO_HOUSE)
@@ -131,10 +131,10 @@ def people(profile: dict) -> dict[str, list[dict]]:
     if "parent" in targets:
         many = len(profile.get("parents") or []) > 1
         for i, p in enumerate(profile.get("parents") or []):
-            codes = ({DISABLED} if p.get("disabled") else set()) | ({CHRONIC} if p.get("care") else set())
+            codes = {DISABLED} if p.get("disabled") else set()   # 부모님은 장애만 묻는다 (질병 · 장기요양은 모름)
             out["parent"].append({"role": "parent", "label": f"부모님{f' {i + 1}' if many else ''} · 만 {p['age']}세",
                                   "age": p["age"], "sex": None, "work": None, "codes": codes,
-                                  "known": {DISABLED, CHRONIC}})
+                                  "known": {DISABLED}})
     return out
 
 
