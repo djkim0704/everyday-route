@@ -84,6 +84,13 @@ class JudgeTest(unittest.TestCase):
         r = self.v(line("만 19세~39세 청년", AGE_19_39) + line("사업 참여 의지가 있는 사람"))
         self.assertEqual((r["verdict"], r["depends"]), ("해당", ["other"]))
 
+    def test_farmer_and_defector(self):
+        farmer = line("농어업인", {"type": "group", "value": "farmer"})
+        self.assertEqual(self.v(farmer)["verdict"], "해당 안 됨")                          # 안 골랐으면 아님
+        fisher = ctx({**PROFILE, "me": {**PROFILE["me"], "codes": ["JA0314"]}})
+        self.assertEqual(self.v(farmer, fisher)["verdict"], "해당")                        # 어업인도 농어업인
+        self.assertEqual(self.v(line("북한이탈주민", {"type": "group", "value": "defector"}))["verdict"], "해당 안 됨")
+
     def test_won_text(self):
         self.assertEqual(J.describe({"type": "assets", "max_won": 400_000_000}), "재산 4억 원 이하")
         self.assertEqual(J.describe({"type": "assets", "max_won": 130_000_000}), "재산 1억 3,000만 원 이하")

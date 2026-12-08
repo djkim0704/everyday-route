@@ -97,9 +97,37 @@ class UnknownTest(unittest.TestCase):
         self.assertNotIn(options.NO_HOUSE, h["known"])
         self.assertNotIn(options.NO_HOUSE, options.house_codes({**ME, "housing": "etc"})["known"])
         parent = options.people({**ME, "targets": ["parent"], "parents": [{"age": 78, "disabled": True}]})["parent"][0]
-        self.assertEqual((parent["codes"], parent["known"]), ({"JA0328"}, {"JA0328"}))   # 부모님은 장애만 안다
+        self.assertEqual(parent["codes"], {"JA0328"})
+        self.assertNotIn("JA0330", parent["known"])                                    # 부모님 질병은 모름
+        self.assertIn("JA0313", parent["known"])                                       # 농어업인은 묻지 않으면 아님
         h = options.house_codes({**ME, "housing": "monthly"})
         self.assertEqual((options.SINGLE in h["yes"], options.NO_HOUSE in h["yes"]), (True, True))
+
+
+class DecideTest(unittest.TestCase):
+    """코드 세 가지: 계산(나이 → 학교, 남성 · 배우자 없음 → 임산부 아님), 묻지 않으면 아님(농어업인 등), 모름(비운 것)"""
+    def only(self, code, profile=ME):
+        return len(search.run(profile, [_service(1)], {"S001": {code: "Y"}}))
+
+    def test_school_from_age(self):
+        self.assertEqual(self.only("JA0318"), 0)                                       # 27세는 중학생 아님
+        teen = {**ME, "targets": ["child"], "me": None, "children": [{"age": 14}]}
+        self.assertEqual((self.only("JA0318", teen), self.only("JA0317", teen)), (1, 0))
+
+    def test_unasked_groups_no(self):
+        self.assertEqual(self.only("JA0314"), 0)                                       # 어업인: 안 골랐으면 아님
+        fisher = {**ME, "me": {**ME["me"], "codes": ["JA0314"]}}
+        self.assertEqual(self.only("JA0314", fisher), 1)
+        self.assertEqual(self.only("JA0402"), 0)
+
+    def test_pregnant_no_woman(self):
+        self.assertEqual(self.only("JA0302"), 0)                                       # 남성 · 배우자 없음
+        self.assertEqual(self.only("JA0302", {**ME, "spouse": None}), 1)               # 배우자 모름 → 모름
+        self.assertEqual(self.only("JA0303"), 1)                                       # 출산 · 입양은 임신 칸을 비워서 모름
+
+    def test_housing_blank_unknown(self):
+        self.assertEqual(self.only("JA0412"), 1)
+        self.assertEqual(self.only("JA0412", {**ME, "housing": "own"}), 0)
 
 
 class CheckTest(unittest.TestCase):

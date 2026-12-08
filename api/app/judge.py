@@ -25,16 +25,18 @@ DEPENDS = {"income": "소득", "assets": "재산", "residence": "거주 기간",
 INCOME_RANGE = {"JA0201": (0, 50), "JA0202": (51, 75), "JA0203": (76, 100), "JA0204": (101, 200), "JA0205": (201, INF)}
 AGE_WORDS = {"youth": (19, 39), "senior": (65, INF), "child": (0, 12)}
 
-# 조건 → 사람 코드 (options.people). 아는 코드(known)면 있으면 yes · 없으면 no, 모르는 코드면 unknown
+# 조건 → 사람 코드 (options.people). 아는 코드(known)면 있으면 yes · 없으면 no, 모르는 코드면 unknown.
+# 여러 코드면 하나라도 있으면 yes (농어업인: 농업 · 어업 · 축산업 · 임업)
 PERSON_CODES = {"disability.disabled": "JA0328", "student.student": "JA0320", "job.jobseeker": "JA0327",
-                "job.worker": "JA0326", "group.veteran": "JA0329", "group.business": "biz"}
+                "job.worker": "JA0326", "group.veteran": "JA0329", "group.business": "biz",
+                "group.farmer": options.FARMER, "group.defector": options.DEFECTOR}
 # 조건 → 우리 집 코드 (options.house_codes: 고른 것 + 계산한 것, 아는 것만 yes · no)
 HOUSE_CODES = {"household.single": "JA0404", "household.single_parent": "JA0403", "household.many_kids": "JA0411",
                "household.multicultural": "JA0401", "pregnancy.pregnant": "JA0302", "pregnancy.birth": "JA0303",
                "pregnancy.infertile": "JA0301"}
 # 입력으로 고를 수 없는 집단 → 늘 no (해당 항목에 없는 상태는 해당하지 않는 것으로 본다)
-NOT_EXPRESSIBLE = {"group.soldier", "group.artist", "group.victim", "group.defector", "group.foreigner",
-                   "group.farmer", "group.homeless", "group.special_worker"}
+NOT_EXPRESSIBLE = {"group.soldier", "group.artist", "group.victim", "group.foreigner",
+                   "group.homeless", "group.special_worker"}
 FOR_LABELS = {"self": "나", "child": "자녀", "parent": "부모님", "household": "가구"}
 NOBODY = {"role": None, "label": "", "age": None, "sex": None, "work": None, "codes": set(), "known": set()}   # 신청하는 나를 안 고름 → 모름
 # 사는 집(입력 '우리 집')으로 판정: 조건 → ({답: 상태}, 그 밖의 답일 때). 답이 없으면 모름
@@ -132,8 +134,10 @@ def check(c: dict, me: dict) -> str:
         code = HOUSE_CODES[key]
         return (YES if code in me["house"]["yes"] else NO) if code in me["house"]["known"] else UNKNOWN
     if key in PERSON_CODES:
-        code = PERSON_CODES[key]
-        return (YES if code in person["codes"] else NO) if code in person["known"] else UNKNOWN
+        codes = PERSON_CODES[key] if isinstance(PERSON_CODES[key], tuple) else (PERSON_CODES[key],)
+        if any(c in person["codes"] for c in codes):
+            return YES
+        return NO if all(c in person["known"] for c in codes) else UNKNOWN
     if key in NOT_EXPRESSIBLE:
         return NO
     if key in HOUSING:
