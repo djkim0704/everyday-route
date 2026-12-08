@@ -68,25 +68,23 @@ def _from_form(q) -> dict:
     targets = q.getlist("targets")[:1]   # 받는 사람은 하나
     me = None
     if "self" in targets and _int(q.get("me_age")) is not None:
-        me = {"age": _int(q.get("me_age")), "sex": q.get("me_sex") or None, "work": q.get("me_work") or None,
+        me = {"age": _int(q.get("me_age")), "sex": q.get("me_sex") or None, "work": q.get("me_work") or "none",
               "codes": q.getlist("me_codes")}
-    spouse = {"yes": True, "no": False}.get(q.get("spouse"))
     return {"region": q.get("region"), "targets": targets, "me": me,
             "children": _rows(q, "child", 8) if "child" in targets else [],
             "parents": _rows(q, "parent", 4) if "parent" in targets else [],
-            "spouse": spouse, "kids": q.get("kids") or None, "pregnancy": q.get("pregnancy") or None,
+            "spouse": q.get("spouse") == "yes", "kids": q.get("kids") or "none", "pregnancy": q.get("pregnancy") or "none",
             "income": q.get("income") or None, "housing": q.get("housing") or None, "codes": q.getlist("codes")}
 
 
 def _tags(data, profile, filters):
     """입력한 상황을 짧은 태그로: 지역 · 받는 사람 · 배우자 · 소득 · 집 · 해당 항목"""
     tags = [data.get("region", "")] + data.get("people", [])
-    if profile.get("spouse") is not None:
-        tags.append("배우자 있음" if profile["spouse"] else "배우자 없음")
+    tags.append("배우자 있음" if profile.get("spouse") else "배우자 없음")
     if not filters:
         return tags
     me = profile.get("me") or {}
-    if me.get("work"):
+    if me.get("work") and me["work"] != "none":
         tags.append(filters["work"].get(me["work"], me["work"]))
     tags += [filters["self_codes"].get(c, c) for c in me.get("codes") or []]
     if profile.get("pregnancy") and profile["pregnancy"] != "none":

@@ -77,11 +77,14 @@ class UnknownTest(unittest.TestCase):
         services = [_service(1)]
         self.assertEqual(len(search.run(ME, services, self.SINGLE_ONLY)), 1)                       # 배우자 없음 · 자녀 없음 → 1인가구
         self.assertEqual(search.run({**ME, "spouse": True}, services, self.SINGLE_ONLY), [])     # 배우자 있음 → 아님
-        self.assertEqual(len(search.run({**ME, "spouse": None}, services, self.SINGLE_ONLY)), 1)  # 모름 → 통과
+        bare = {k: v for k, v in ME.items() if k not in ("spouse", "kids")}
+        self.assertEqual(len(search.run(bare, services, self.SINGLE_ONLY)), 1)                    # 안 보냄 → 기본 없음 → 1인가구
 
-    def test_work_unknown_passes(self):
+    def test_work_default_none(self):
         services = [_service(1)]
-        self.assertEqual(len(search.run(ME, services, self.WORKER_ONLY)), 1)                      # 하는 일 안 답함
+        self.assertEqual(search.run(ME, services, self.WORKER_ONLY), [])                          # 안 보냄 → 일 안 함
+        worker = {**ME, "me": {**ME["me"], "work": "worker"}}
+        self.assertEqual(len(search.run(worker, services, self.WORKER_ONLY)), 1)
         jobseeker = {**ME, "me": {**ME["me"], "work": "jobseeker"}}
         self.assertEqual(search.run(jobseeker, services, self.WORKER_ONLY), [])
 
@@ -92,8 +95,9 @@ class UnknownTest(unittest.TestCase):
         self.assertEqual(len(search.run(child, services, self.FEMALE_ONLY)), 1)
 
     def test_house_codes_known(self):
-        h = options.house_codes({**ME, "spouse": None, "kids": None})
-        self.assertNotIn(options.SINGLE, h["known"])
+        h = options.house_codes({**ME, "spouse": None, "kids": None})                  # 배우자 · 자녀는 기본 없음
+        self.assertIn(options.SINGLE, h["known"])
+        self.assertIn(options.SINGLE, h["yes"])
         self.assertNotIn(options.NO_HOUSE, h["known"])
         self.assertNotIn(options.NO_HOUSE, options.house_codes({**ME, "housing": "etc"})["known"])
         parent = options.people({**ME, "targets": ["parent"], "parents": [{"age": 78, "disabled": True}]})["parent"][0]
@@ -105,7 +109,7 @@ class UnknownTest(unittest.TestCase):
 
 
 class DecideTest(unittest.TestCase):
-    """코드 세 가지: 계산(나이 → 학교, 남성 · 배우자 없음 → 임산부 아님), 묻지 않으면 아님(농어업인 등), 모름(비운 것)"""
+    """코드 세 가지: 계산(나이 → 학교, 배우자 · 자녀 · 임신 · 출산은 기본 없음), 묻지 않으면 아님(농어업인 등), 모름(비운 것)"""
     def only(self, code, profile=ME):
         return len(search.run(profile, [_service(1)], {"S001": {code: "Y"}}))
 
@@ -120,10 +124,12 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.only("JA0314", fisher), 1)
         self.assertEqual(self.only("JA0402"), 0)
 
-    def test_pregnant_no_woman(self):
-        self.assertEqual(self.only("JA0302"), 0)                                       # 남성 · 배우자 없음
-        self.assertEqual(self.only("JA0302", {**ME, "spouse": None}), 1)               # 배우자 모름 → 모름
-        self.assertEqual(self.only("JA0303"), 1)                                       # 출산 · 입양은 임신 칸을 비워서 모름
+    def test_pregnancy_default_none(self):
+        for code in ("JA0301", "JA0302", "JA0303"):                                    # 임신 · 출산은 기본 없음
+            self.assertEqual(self.only(code), 0)
+        self.assertEqual(self.only("JA0302", {**ME, "pregnancy": "pregnant"}), 1)
+        unborn = {**ME, "targets": ["child"], "me": None, "children": [{"age": None}]}  # 태어날 아이 → 임신 중
+        self.assertEqual(self.only("JA0302", unborn), 1)
 
     def test_housing_blank_unknown(self):
         self.assertEqual(self.only("JA0412"), 1)

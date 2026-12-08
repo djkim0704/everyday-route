@@ -48,7 +48,7 @@
   {# ── 선택: 안 채우면 모름 → 거르지 않고 결과에서 그 정보별 탭으로 ── #}
   <div class="optional" data-optional hidden>
     <div class="part-title">선택 입력</div>
-    <div class="part-sub">안 채운 정보는 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
+    <div class="part-sub">하는 일 · 배우자 · 자녀 · 임신 · 출산은 '없음'이 기본이에요. 그 밖에 안 채운 정보는 모르는 것으로 보고 걸러 내지 않아요. 결과에서 그 정보별로 나눠 보여 드려요.</div>
 
     <fieldset class="tree" data-for="self" hidden disabled>
       <div class="tree-title">나</div>
@@ -60,9 +60,8 @@
       </div>
       <div class="label">지금 하는 일</div>
       <div class="chips">
-        <label class="chip"><input type="radio" name="me_work" value="" checked><span>선택 안 함</span></label>
         {% for k, v in opts.work.items %}
-        <label class="chip"><input type="radio" name="me_work" value="{{ k }}"><span>{{ v }}</span></label>
+        <label class="chip"><input type="radio" name="me_work" value="{{ k }}"{% if k == "none" %} checked{% endif %}><span>{{ v }}</span></label>
         {% endfor %}
       </div>
       <div class="label">해당하면</div>
@@ -77,25 +76,23 @@
       <div class="tree-title">우리 집</div>
       <div class="label">배우자</div>
       <div class="chips">
-        <label class="chip"><input type="radio" name="spouse" value="" checked><span>선택 안 함</span></label>
+        <label class="chip"><input type="radio" name="spouse" value="no" checked><span>없음</span></label>
         <label class="chip"><input type="radio" name="spouse" value="yes"><span>있음</span></label>
-        <label class="chip"><input type="radio" name="spouse" value="no"><span>없음</span></label>
       </div>
       <fieldset class="sub" data-kids>
         <div class="label">자녀</div>
         <div class="chips">
-          <label class="chip"><input type="radio" name="kids" value="" checked><span>선택 안 함</span></label>
           {% for k, v in opts.kids.items %}
-          <label class="chip"><input type="radio" name="kids" value="{{ k }}"><span>{{ v }}</span></label>
+          <label class="chip"><input type="radio" name="kids" value="{{ k }}"{% if k == "none" %} checked{% endif %}><span>{{ v }}</span></label>
           {% endfor %}
         </div>
       </fieldset>
       <div class="label">임신 · 출산</div>
       <div class="chips">
-        <label class="chip"><input type="radio" name="pregnancy" value="" checked><span>선택 안 함</span></label>
-        {% for k, v in opts.pregnancy.items %}
+        <label class="chip"><input type="radio" name="pregnancy" value="none" checked><span>{{ opts.pregnancy.none }}</span></label>
+        {% for k, v in opts.pregnancy.items %}{% if k != "none" %}
         <label class="chip"><input type="radio" name="pregnancy" value="{{ k }}"><span>{{ v }}</span></label>
-        {% endfor %}
+        {% endif %}{% endfor %}
       </div>
       <div class="label">가구 소득 (기준 중위소득 대비)</div>
       <select name="income">

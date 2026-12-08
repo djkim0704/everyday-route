@@ -57,7 +57,7 @@ class Me(BaseModel):
     """나 (받는 사람에 '나'를 골랐을 때)"""
     age: int = Field(ge=0, le=120)
     sex: Literal["M", "F"] | None = None
-    work: str | None = None      # options.WORK
+    work: str = "none"           # options.WORK, 기본 일 안 함
     codes: list[str] = []        # options.SELF_CODES
 
 
@@ -79,9 +79,9 @@ class Profile(BaseModel):
     me: Me | None = None
     children: list[Child] = Field(default=[], max_length=8)
     parents: list[Parent] = Field(default=[], max_length=4)
-    spouse: bool | None = None
-    kids: str | None = None       # 자녀를 안 골랐을 때 자녀 수 (options.KIDS)
-    pregnancy: str | None = None  # options.PREGNANCY
+    spouse: bool = False          # 기본 없음
+    kids: str = "none"            # 자녀를 안 골랐을 때 자녀 수 (options.KIDS), 기본 없음
+    pregnancy: str = "none"       # options.PREGNANCY, 기본 없음
     income: str | None = None
     housing: str | None = None    # 사는 집 (options.HOUSING)
     codes: list[str] = []         # 우리 집 해당 (options.HOUSE_CODES)
