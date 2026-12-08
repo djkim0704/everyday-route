@@ -3,7 +3,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 
 
 @lru_cache(maxsize=1)

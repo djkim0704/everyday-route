@@ -12,7 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-PATH = Path(os.environ.get("EXTRACT_CACHE") or Path(__file__).resolve().parent.parent / "data" / "extract_cache.db")
+PATH = Path(os.environ.get("EXTRACT_CACHE") or Path(__file__).resolve().parents[2] / "data" / "extract_cache.db")
 
 
 def _con() -> sqlite3.Connection:

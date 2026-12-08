@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from api import places  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from api.app import places  # noqa: E402
 
 DOCS = {
     "행정복지센터": [{"place_name": "주차장", "category_name": "교통 > 주차장", "x": "127.0", "y": "37.5", "distance": "10"},

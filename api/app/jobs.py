@@ -9,7 +9,7 @@ import json
 import time
 import uuid
 
-from api.selectors import ExtractJudging, Judging, RuleJudging
+from api.app.selectors import ExtractJudging, Judging, RuleJudging
 
 # llm: LLM 이 조건을 뽑고(저장해 다시 씀) 룰로 판정 (기본) · rules: 정규식 뽑기 + 룰 판정 · ai: AI 가 바로 판정(예전)
 MODE = os.environ.get("JUDGE_MODE", "llm")

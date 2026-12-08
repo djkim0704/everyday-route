@@ -1,4 +1,4 @@
-"""서비스 글에서 조건 뽑기. 룰은 api/rules/extract.json 하나 (코드는 룰대로만 뽑는다).
+"""서비스 글에서 조건 뽑기. 룰은 api/app/rules/extract.json 하나 (코드는 룰대로만 뽑는다).
 
 extract(service) → 줄 목록. 줄 하나 = '그리고' 하나:
   {"text": 줄 글, "mode": "any" | "all", "preferential": bool, "conds": [{"type", "value" 또는 min·max 등}]}

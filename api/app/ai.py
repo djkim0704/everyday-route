@@ -1,6 +1,6 @@
 """AI: `claude -p`(Haiku) 부르기.
 
-  extract(services)  서비스 글에서 조건만 뽑는다 (기본 흐름, 기준은 api/rules/extract.json). 판정은 api/judge.py 가 한다
+  extract(services)  서비스 글에서 조건만 뽑는다 (기본 흐름, 기준은 api/app/rules/extract.json). 판정은 api/app/judge.py 가 한다
   judge(profile, services)  예전 방식: 자격을 바로 판단 (JUDGE_MODE=ai)
 
 컨테이너 안에서는 맥 키체인 로그인을 못 쓰므로 CLAUDE_CODE_OAUTH_TOKEN(`claude setup-token` 으로 발급)을 쓴다.
@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 
-from api import extract as _rules
+from api.app import extract as _rules
 
 MODEL = os.environ.get("LLM_MODEL", "haiku")
 EFFORT = os.environ.get("LLM_EFFORT", "low")

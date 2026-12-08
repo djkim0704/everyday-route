@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from api import ai, selectors, store  # noqa: E402
+from api.app import ai, selectors, store  # noqa: E402
 
 BENCH = ROOT / "bench"
 POSITIVE = {"해당", "아마 해당"}

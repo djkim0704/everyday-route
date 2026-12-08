@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from api import ai, selectors, store  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from api.app import ai, selectors, store  # noqa: E402
 
 PROFILE = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404"]}
 
@@ -236,8 +236,8 @@ class RegionTest(unittest.TestCase):
 class BenchCasesTest(unittest.TestCase):
     def test_cases_are_valid_profiles(self):
         import json
-        from api.main import Profile
-        cases = json.loads((Path(__file__).resolve().parents[1] / "bench" / "cases.json").read_text())
+        from api.app.main import Profile
+        cases = json.loads((Path(__file__).resolve().parents[2] / "bench" / "cases.json").read_text())
         self.assertEqual(len({c["id"] for c in cases}), len(cases))
         for c in cases:
             p = Profile(**c["profile"]).model_dump()

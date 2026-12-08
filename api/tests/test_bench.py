@@ -3,11 +3,11 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "api" / "scripts"))
 import bench  # noqa: E402
-from api.selectors import NO_RESULT  # noqa: E402
+from api.app.selectors import NO_RESULT  # noqa: E402
 
 
 def run(**verdicts):

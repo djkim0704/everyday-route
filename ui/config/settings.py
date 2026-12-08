@@ -23,7 +23,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 TEMPLATES = [{
     "BACKEND": "django.template.backends.django.DjangoTemplates",
-    "DIRS": [BASE_DIR / "templates"],
+    "DIRS": [BASE_DIR / "pages" / "templates"],
     "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
 }]
 
@@ -36,7 +36,7 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
-STATICFILES_DIRS = [BASE_DIR / "static"]
+STATICFILES_DIRS = [BASE_DIR / "pages" / "css"]
 
 API_BASE = os.environ.get("API_BASE", "http://127.0.0.1:8001")
 

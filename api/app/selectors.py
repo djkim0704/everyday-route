@@ -3,7 +3,7 @@
 main.py 의 주소는 여기 함수만 부른다. 이름은 <대상>_<동작> (HackSoft Django Styleguide).
   filter_list()                         화면에서 고를 수 있는 항목
   benefit_search(*, profile)            조건 코드로 거른 목록
-  ExtractJudging(profile)               거른 뒤 조건 뽑기(저장된 것 + LLM) → 룰 판정 (기본, api/jobs.py 가 돌림)
+  ExtractJudging(profile)               거른 뒤 조건 뽑기(저장된 것 + LLM) → 룰 판정 (기본, api/app/jobs.py 가 돌림)
   RuleJudging(profile)                  정규식 뽑기 → 룰 판정 (AI 없음)
   Judging(profile)                      예전 방식: AI 가 바로 판정
   benefit_get(*, benefit_id)            상세 (없으면 None)
@@ -15,7 +15,7 @@ import asyncio
 import os
 import time
 
-from api import ai, cache, extract, judge, store
+from api.app import ai, cache, extract, judge, store
 
 
 class BadProfile(ValueError):
@@ -375,7 +375,7 @@ def trace_get(job: "Judging", benefit_id: str) -> dict | None:
 
 
 class RuleJudging(Judging):
-    """룰 판정 (AI 없이): 서비스마다 api/rules/extract.json 으로 조건을 뽑고 judge.py 로 판정한다.
+    """룰 판정 (AI 없이): 서비스마다 api/app/rules/extract.json 으로 조건을 뽑고 judge.py 로 판정한다.
     Judging 과 화면 · api 가 같게 보도록 view() 는 그대로 쓰고, 호출 수 · 비용은 0, 바로 끝난다.
     같은 입력이면 늘 같은 결과라 추가 질문에 답하면 전부 다시 판정한다 (base 는 쓰지 않음)."""
 
@@ -400,9 +400,9 @@ class RuleJudging(Judging):
 
 
 class ExtractJudging(Judging):
-    """기본 흐름: 조건 뽑기는 LLM, 판정은 코드 (api/judge.py).
+    """기본 흐름: 조건 뽑기는 LLM, 판정은 코드 (api/app/judge.py).
 
-    1. 거른 서비스마다 글 해시로 저장소(api/cache.py)를 찾는다 → 있으면 바로 판정
+    1. 거른 서비스마다 글 해시로 저장소(api/app/cache.py)를 찾는다 → 있으면 바로 판정
     2. 없는 것만(글이 같은 것은 하나로) EXTRACT_CHUNK(5)개씩 묶어 ai.extract 에 보내고, 받은 조건을 다듬어(extract.normalize)
        저장한 뒤 판정한다. 묶음 순서 · 동시 실행 · 빠뜨린 것 다시 묻기는 Judging 과 같다
     3. 끝내 못 뽑은 것은 정규식 뽑기(extract.extract)로 판정하고 저장하지 않는다 (fallback)

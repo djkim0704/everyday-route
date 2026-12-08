@@ -1,6 +1,6 @@
 """data/raw/ 원본으로 data/app.db(SQLite)를 새로 만든다.
 
-1. 임시 파일에 api/migrations/*.sql 을 번호 순서대로 적용 (schema_version 에 기록)
+1. 임시 파일에 api/app/migrations/*.sql 을 번호 순서대로 적용 (schema_version 에 기록)
 2. 원본으로 표 채우기: services · conditions · details (serviceList.json, supportConditions.json, serviceDetail.json)
                       places (places/places.json ← fetch_places.py)
 3. 확인: 개수, 좌표가 서울 동쪽 범위 안인지. 하나라도 실패하면 기존 app.db 는 그대로 둔다.
@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
 RAW = DATA / "raw"
-MIGRATIONS = ROOT / "api" / "migrations"
+MIGRATIONS = ROOT / "api" / "app" / "migrations"
 DB_PATH = DATA / "app.db"
 
 # 광진 · 송파 · 강동 + 담당 지사가 있는 성동구까지 들어가는 범위 (위도, 경도)

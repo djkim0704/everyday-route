@@ -5,8 +5,8 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from api import extract as E, judge as J  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from api.app import extract as E, judge as J  # noqa: E402
 
 ME = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404", "JA0327"], "extra": {}}
 

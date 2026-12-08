@@ -3,7 +3,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "app.db"
+DB_PATH = Path(__file__).resolve().parents[2] / "data" / "app.db"
 
 services: list[dict] = []          # 공공서비스 목록 (API 원본 그대로)
 by_id: dict[str, dict] = {}        # 서비스ID → 서비스

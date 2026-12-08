@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api import jobs, places, selectors, store
+from api.app import jobs, places, selectors, store
 
 
 @asynccontextmanager

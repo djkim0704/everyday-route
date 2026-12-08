@@ -15,7 +15,7 @@ wait_ok() {  # wait_ok <url> <이름>
 
 up() {
   if [ -z "$(pid_on 8001)" ]; then
-    nohup $UV uvicorn api.main:app --port 8001 --reload >"$RUN/api.log" 2>&1 &
+    nohup $UV uvicorn api.app.main:app --port 8001 --reload >"$RUN/api.log" 2>&1 &
     echo "api 띄움 (8001)"
   else echo "api 이미 켜져 있음 (8001)"; fi
   if [ -z "$(pid_on 8000)" ]; then

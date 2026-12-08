@@ -15,7 +15,7 @@ description: 공공서비스·신청 장소 원본을 다시 받고 data/app.db 
    ```
 3. DB 만들기: `uv run --no-project --with-requirements requirements.txt python api/scripts/build_db.py`
    - migrations 를 번호 순서로 적용 → 원본으로 채우기 → 개수·좌표 확인 → 통과하면 교체. 실패하면 예전 app.db 가 그대로 남는다.
-   - 표를 바꾸려면 기존 SQL 을 고치지 말고 `api/migrations/00N_….sql` 을 새로 추가한다.
+   - 표를 바꾸려면 기존 SQL 을 고치지 말고 `api/app/migrations/00N_….sql` 을 새로 추가한다.
 4. `./dev.sh restart` (api 는 DB 를 시작할 때 한 번만 읽는다).
-5. 확인: `python3 api/scripts/try_search.py` (AI 안 부름) 로 예시 3개 개수를 보고, 전과 크게 다르면 알린다.
+5. 확인: `./dev.sh status` 로 api 가 떴는지 보고, `curl -s http://127.0.0.1:8001/options` 로 구 · 항목이 나오는지 본다.
 6. 판정까지 달라졌는지 볼 필요가 있으면 bench 스킬을 제안한다 (돌리지는 말고).

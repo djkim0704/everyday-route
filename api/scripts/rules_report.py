@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from api import extract, judge, selectors, store  # noqa: E402
+from api.app import extract, judge, selectors, store  # noqa: E402
 
 
 _cache: dict[str, list] = {}

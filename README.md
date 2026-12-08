@@ -5,26 +5,30 @@
 ## 구조 (ui → api)
 ```
 api/                FastAPI (8001)
-  main.py           주소만 (받고 → selectors 부르고 → 돌려주기)
-  selectors.py      실제 일: 조건 거르기, 판정(ExtractJudging 기본 · RuleJudging 정규식 · Judging 예전 AI), 상세 꺼내기
-  ai.py             claude -p: extract(글 → 조건, 기본) · judge(예전 바로 판정)
-  places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
-  env.py            설정 값 읽기 (환경변수 → .env)
-  cache.py          LLM 이 뽑은 조건 저장소 data/extract_cache.db (키 = 뽑기 버전 + 지원대상 + 선정기준 해시)
-  extract.py        LLM 결과 다듬기(normalize) · 정규식 뽑기(LLM 실패 · JUDGE_MODE=rules)
-  judge.py          뽑은 조건 JSON 을 코드로 판정: 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
-  rules/extract.json LLM 에게 주는 뽑기 기준 (조건 종류 · 값 · 뽑기 규칙) + 정규식 예비 뽑기 (examples 는 테스트가 검사)
-  jobs.py           AI 판단 작업을 백그라운드로 돌리고 id 로 찾기 (메모리, 같은 상황은 1시간 재사용)
-  ai.py             claude -p (Haiku) 호출
-  store.py          data/app.db 읽기
-  migrations/       표 모양 SQL (001_services · 002_places · 003_details), build_db.py 가 번호 순서로 적용
-  scripts/          fetch_all.py(공공서비스 받기) · fetch_places.py(신청 장소 받기)
-                    build_db.py(DB 만들기) · try_search.py(예시 실행)
+  app/              서버가 돌 때 쓰는 것
+    main.py           주소만 (받고 → selectors 부르고 → 돌려주기)
+    selectors.py      실제 일: 조건 거르기, 판정(ExtractJudging 기본 · RuleJudging 정규식 · Judging 예전 AI), 상세 꺼내기
+    ai.py             claude -p (Haiku): extract(글 → 조건, 기본) · judge(예전 바로 판정)
+    extract.py        LLM 결과 다듬기(normalize) · 정규식 뽑기(LLM 실패 · JUDGE_MODE=rules)
+    judge.py          뽑은 조건 JSON 을 코드로 판정: 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
+    jobs.py           AI 판단 작업을 백그라운드로 돌리고 id 로 찾기 (메모리, 같은 상황은 1시간 재사용)
+    places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
+    cache.py          LLM 이 뽑은 조건 저장소 data/extract_cache.db (키 = 뽑기 버전 + 지원대상 + 선정기준 해시)
+    store.py          data/app.db 읽기
+    env.py            설정 값 읽기 (환경변수 → .env)
+    rules/extract.json LLM 에게 주는 뽑기 기준 + 정규식 예비 뽑기 (examples 는 테스트가 검사)
+    migrations/       표 모양 SQL (001_services · 002_places · 003_details), build_db.py 가 번호 순서로 적용
+  scripts/          사람이 직접 돌리는 명령: fetch_all(공공서비스 받기) · fetch_places(신청 장소 받기)
+                    build_db(DB 만들기) · bench(판단 시간·비용 재기) · rules_report(룰 결과 보기)
+  tests/            테스트 (AI 안 부름, 데이터 없이)
 ui/                 Django (8000), DB 없음
+  manage.py
   config/           settings.py · urls.py · wsgi.py
   pages/            views.py(화면 연결) · urls.py · api.py(api 호출 함수)
-  templates/        base · index(입력) · results(결과: 목록|지도 탭) · _results_body(결과 본문, 판단 중 1초마다 다시 그림) · detail(상세)
-  static/           app.css
+    templates/        base · index(입력) · results(결과: 목록|지도 탭) · _results_body(결과 본문, 판단 중 1초마다 다시 그림) · detail(상세)
+    css/              app.css
+bench/              cases.json(예시 상황) · baseline.json(기준 결과) · runs/(측정 기록, git 제외)
+docs/               설명 그림 png · src/(그림을 만드는 html)
 data/
   raw/              공공서비스 API 원본 JSON
     places/         신청 장소 원본 CSV · places.json · geocode.json(OSM 좌표 저장)
@@ -60,12 +64,12 @@ data/
    docker compose run --rm api python api/scripts/build_db.py
    ```
    build_db.py 는 매번 app.db 를 새로 만든다 (migrations 적용 → 원본으로 채우기 → 개수·좌표 확인 → 통과하면 교체).
-   표를 바꾸려면 `api/migrations/003_….sql` 을 추가하고 다시 실행.
+   표를 바꾸려면 `api/app/migrations/003_….sql` 을 추가하고 다시 실행.
 
 ## 개발 workflow
 - Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(하네스) · `data-refresh`(데이터·DB 다시 만들기) · `commit`(커밋 규칙) · `rules`(룰 고치기, `api/scripts/rules_report.py`)
 - 로컬 실행: `./dev.sh up | down | restart | status | logs [api|ui]`
-- 테스트: `python3 -m unittest discover -s tests` (가짜 AI 로, 데이터 없이)
+- 테스트: `python3 -m unittest discover -s api/tests -t .` (가짜 AI 로, 데이터 없이)
 - CI: `.github/workflows/ci.yml` 푸시·PR 마다 문법 · 테스트 · Django check · 스킬 형식 (모델 안 부름)
 - 커밋: `종류/내용` 한 줄 (feat · fix · refactor · docs · chore)
 
@@ -87,7 +91,7 @@ docker compose up --build
 
 ### Docker 없이 (맥, 토큰 없이 claude 로그인 그대로)
 ```
-uv run --no-project --with-requirements requirements.txt uvicorn api.main:app --port 8001 --reload
+uv run --no-project --with-requirements requirements.txt uvicorn api.app.main:app --port 8001 --reload
 cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt python manage.py runserver 8000
 ```
 

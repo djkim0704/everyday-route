@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from api import ai, cache, extract, selectors, store  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from api.app import ai, cache, extract, selectors, store  # noqa: E402
 
 PROFILE = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404"]}
 YOUTH = [{"text": "만 19~39세", "mode": "any", "preferential": False, "open": False,

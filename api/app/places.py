@@ -1,6 +1,6 @@
 """지도: 내 위치 근처에서 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾는다.
 
-신청할 곳 종류(community_center 등)는 LLM 이 뽑아 둔 것(api/rules/extract.json places).
+신청할 곳 종류(community_center 등)는 LLM 이 뽑아 둔 것(api/app/rules/extract.json places).
 종류마다 검색어와 카테고리를 정해 두고, 검색 결과 중 카테고리가 맞는 가장 가까운 곳 하나를 고른다.
 검색 결과는 메모리에 SEARCH_TTL 동안 둔다 (같은 동네 · 같은 종류는 다시 안 부름).
 """
@@ -9,7 +9,7 @@ import time
 
 import httpx
 
-from api import env, extract
+from api.app import env, extract
 
 KAKAO_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
 RADIUS = 5000          # m, 카카오 최대 20000
