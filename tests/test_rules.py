@@ -105,6 +105,14 @@ class JudgeTest(unittest.TestCase):
         r = J.judge(ME, line("만 19세~39세 청년") + line("사업 참여 의지가 있는 사람"))
         self.assertEqual(r["verdict"], J.ONLY_OTHER_LEFT)
 
+    def test_won_text(self):
+        self.assertEqual(J.describe({"type": "assets", "max_won": 400_000_000}), "재산 4억 원 이하")
+        self.assertEqual(J.describe({"type": "assets", "max_won": 130_000_000}), "재산 1억 3,000만 원 이하")
+
+    def test_explain(self):
+        steps = J.explain(ME, line("만 65세 이상 어르신"))
+        self.assertEqual((steps[0]["state"], steps[0]["conds"][0]["state"]), ("no", "no"))
+
     def test_region(self):
         self.assertEqual(self.v("광진구에 거주하는 주민")["verdict"], "해당")
         self.assertEqual(self.v("강릉시에 거주하는 주민")["verdict"], "해당 안 됨")

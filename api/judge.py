@@ -50,6 +50,13 @@ WORDS = {"youth": "청년", "senior": "어르신", "child": "아동", "disabled"
          "basic": "기초생활수급", "near": "차상위", "facility_near": "시설 주변 지역"}
 
 
+def _won_text(won: int) -> str:
+    """130_000_000 → '1억 3,000만 원', 50_000_000 → '5,000만 원'"""
+    eok, man = divmod(won // 10_000, 10_000)
+    parts = ([f"{eok}억"] if eok else []) + ([f"{man:,}만"] if man else [])
+    return " ".join(parts or ["0"]) + " 원"
+
+
 def describe(c: dict) -> str:
     """조건을 사람이 읽는 짧은 말로: 만 19~39세 · 중위소득 150% 이하 · 1인가구 …"""
     t = c["type"]
@@ -59,7 +66,7 @@ def describe(c: dict) -> str:
     if t == "income":
         return f"중위소득 {c['max']}% 이하"
     if t == "assets":
-        return f"재산 {c['max_won'] // 10_000:,}만 원 이하"
+        return f"재산 {_won_text(c['max_won'])} 이하"
     if t == "residence":
         return f"{c['min_months']}개월 이상 거주"
     if t == "region" and "area" in c:
@@ -171,3 +178,26 @@ def judge(me: dict, lines: list[dict]) -> dict:
         return {"verdict": ONLY_OTHER_LEFT, "reason": f"{names} 조건은 맞아요. 글로만 적힌 조건이 더 있어요.",
                 "missing": [], "perks": perks}
     return {"verdict": "해당", "reason": f"{names} 조건이 맞아요.", "missing": [], "perks": perks}
+
+
+def explain(me: dict, lines: list[dict]) -> list[dict]:
+    """판정 과정 (화면에서 보기용): 줄마다 무엇으로 보고 조건마다 충족/불충족/모름인지.
+    [{text, kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state, question}]}]"""
+    out = []
+    for line in lines:
+        item = {"text": line.get("text", ""), "conds": [], "state": None}
+        if line["preferential"]:
+            item["kind"] = "우대"
+        elif line.get("open"):
+            item["kind"], item["state"] = "누구나", YES
+        elif not line["conds"]:
+            item["kind"], item["state"] = "기타", UNKNOWN
+        else:
+            item["kind"] = "또는" if line["mode"] == "any" else "그리고"
+        for c in line["conds"]:
+            st, q = check(c, me)
+            item["conds"].append({"desc": describe(c), "state": st, "question": QUESTION_LABELS.get(q) if q else None})
+        if item["state"] is None and item["conds"] and item["kind"] != "우대":
+            item["state"] = _combine([c["state"] for c in item["conds"]], line["mode"])
+        out.append(item)
+    return out

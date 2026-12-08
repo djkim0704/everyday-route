@@ -10,6 +10,38 @@
 <div class="dname">{{ b.name }}</div>
 <div class="org" style="font-size:13px;color:#9aa1ab;margin-bottom:12px">{{ b.org }}{% if b.receive_org %} · 접수: {{ b.receive_org }}{% endif %}</div>
 
+{% if trace %}
+<div class="trace">
+  <div class="trace-head">
+    <b>판정 과정</b>
+    <span class="badge {% if trace.verdict == '해당' %}ok{% elif trace.verdict == '아마 해당' %}maybe{% elif trace.verdict == '확인 필요' %}check{% else %}no{% endif %}">{{ trace.verdict }}</span>
+  </div>
+  <div class="trace-reason">{{ trace.reason }}</div>
+
+  <div class="step"><span class="n">1</span>원문 <span class="src">지원대상 · 선정기준</span></div>
+  <div class="raw">{{ trace.target|default:"-" }}{% if trace.criteria %}<hr>{{ trace.criteria }}{% endif %}</div>
+
+  <div class="step"><span class="n">2</span>뽑은 조건
+    <span class="src">{% if trace.source == 'saved' %}저장된 조건 다시 씀{% elif trace.source == 'llm' %}LLM(Haiku)이 방금 뽑음{% elif trace.source == 'regex' %}글자 규칙(정규식)으로 뽑음{% else %}AI 가 바로 판정 (뽑은 조건 없음){% endif %}{% if trace.hash %} · 글 해시 {{ trace.hash }}{% endif %}</span></div>
+  {% if trace.steps is not None %}
+    {% for l in trace.steps %}
+    <div class="tline {{ l.state|default:'' }}">
+      <div class="tl-top"><span class="kind k-{{ l.kind }}">{{ l.kind }}</span><span class="tl-text">{{ l.text }}</span>
+        {% if l.state %}<span class="st st-{{ l.state }}">{% if l.state == 'yes' %}충족{% elif l.state == 'no' %}불충족{% else %}모름{% endif %}</span>{% endif %}</div>
+      {% if l.conds %}<div class="conds">{% for c in l.conds %}<span class="cond c-{{ c.state }}">{% if c.state == 'yes' %}✓{% elif c.state == 'no' %}✕{% else %}?{% endif %} {{ c.desc }}{% if c.question %} <em>→ {{ c.question }} 질문</em>{% endif %}</span>{% endfor %}</div>{% endif %}
+    </div>
+    {% empty %}<div class="hint">뽑은 줄이 없어요.</div>
+    {% endfor %}
+    <div class="hint">줄끼리는 모두 맞아야 하고(그리고), '또는' 줄은 하나만 맞으면 돼요. 우대 줄은 판정에서 빼요.</div>
+  {% endif %}
+
+  <div class="step"><span class="n">3</span>최종</div>
+  <div class="final">줄 하나라도 불충족 → 해당 안 됨 · 모름이 남으면 확인 필요 · 모두 충족 → 해당 (기타 줄이 남으면 아마 해당) → <b>{{ trace.verdict }}</b>{% if trace.missing %} · 물어볼 것: {{ trace.missing|join:", " }}{% endif %}</div>
+
+  {% if trace_json %}<details class="json"><summary>뽑은 조건 JSON 보기 (저장되는 그대로)</summary><pre>{{ trace_json }}</pre></details>{% endif %}
+</div>
+{% endif %}
+
 {% if b.purpose %}<div class="sec"><h3>무엇인가요?</h3><p>{{ b.purpose }}</p></div>{% endif %}
 {% if b.target %}<div class="sec"><h3>누가 받나요?</h3><p>{{ b.target }}</p></div>{% endif %}
 {% if b.criteria %}<div class="sec"><h3>선정기준</h3><p>{{ b.criteria }}</p></div>{% endif %}

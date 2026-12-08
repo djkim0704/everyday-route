@@ -244,6 +244,7 @@ class Judging:
         self.profile = profile
         self.rows = _first_filter(profile, store.services, store.conditions)
         self.verdicts: dict[str, dict] = {}
+        self.sources: dict[str, dict] = {}   # 서비스ID → {source: saved|llm|regex, hash, lines} (판정 과정 보기용)
         todo = self.rows
         if base is not None:
             todo = []
@@ -329,7 +330,7 @@ class Judging:
 
     def view(self) -> dict:
         """지금까지 판단한 결과. '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬"""
-        items, counts = [], {k: 0 for k in VERDICT_ORDER}
+        items, excluded, counts = [], [], {k: 0 for k in VERDICT_ORDER}
         for s in self.rows:
             v = self.verdicts.get(s["서비스ID"])
             if not v:
@@ -337,6 +338,9 @@ class Judging:
             counts[v["verdict"]] += 1
             if v["verdict"] != "해당 안 됨":
                 items.append({**_summary(s), "verdict": v["verdict"], "reason": v["reason"]})
+            else:
+                excluded.append({"id": s["서비스ID"], "name": s.get("서비스명"), "org": s.get("소관기관명"),
+                                 "reason": v["reason"]})
         items.sort(key=lambda i: (VERDICT_ORDER[i["verdict"]], not i["is_local"]))
         now = self.finished_at or time.monotonic()
         return {
@@ -345,12 +349,28 @@ class Judging:
             "status": self.status,
             "error": f"AI 판단에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
+            "excluded": excluded if self.status != "running" else [],
             "llm_calls": len(self.chunks), "done_calls": self.done_calls, "failed_calls": len(self.errors),
             "retries": self.retries, "omitted": self.omitted,
             "first_seconds": round(self.first_at - self.started, 1) if self.first_at else None,
             "seconds": round(now - self.started, 1),
             "cost_usd": round(self.cost, 4), "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
         }
+
+
+def trace_get(job: "Judging", benefit_id: str) -> dict | None:
+    """판정 과정: 원문 → 뽑은 조건(어디서 왔나 · 글 해시) → 조건마다 충족/불충족/모름 → 최종. 작업에 없는 서비스면 None"""
+    v = job.verdicts.get(benefit_id)
+    s = store.by_id.get(benefit_id)
+    if v is None or s is None:
+        return None
+    src = job.sources.get(benefit_id)
+    return {"id": benefit_id, "name": s.get("서비스명"), "target": s.get("지원대상"), "criteria": s.get("선정기준"),
+            "verdict": v["verdict"], "reason": v["reason"], "missing": v.get("missing") or [],
+            "perks": v.get("perks") or [],
+            "source": src["source"] if src else "ai", "hash": (src or {}).get("hash", "")[:12],
+            "lines": src["lines"] if src else None,
+            "steps": judge.explain(job.profile, src["lines"]) if src else None}
 
 
 class RuleJudging(Judging):
@@ -369,7 +389,9 @@ class RuleJudging(Judging):
     def run_now(self) -> None:
         """바로 판정한다 (AI 를 안 불러서 기다릴 게 없음)"""
         for s in self.rows:
-            v = judge.judge(self.profile, extract.extract(s))
+            lines = extract.extract(s)
+            self.sources[s["서비스ID"]] = {"source": "regex", "lines": lines}
+            v = judge.judge(self.profile, lines)
             self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
                                            "missing": v["missing"], "perks": v["perks"]}
         self.first_at = self.finished_at = time.monotonic()
@@ -398,7 +420,7 @@ class ExtractJudging(Judging):
         for s in self.rows:
             k = keys[s["서비스ID"]]
             if k in found:
-                self._judge(s, found[k])
+                self._judge(s, found[k], "saved", k)
                 self.cache_hits += 1
             else:
                 self.waiting.setdefault(k, []).append(s)
@@ -412,7 +434,8 @@ class ExtractJudging(Judging):
             self.first_at = self.finished_at = time.monotonic()
             self.status = "done"
 
-    def _judge(self, s: dict, lines: list) -> None:
+    def _judge(self, s: dict, lines: list, source: str, k: str = "") -> None:
+        self.sources[s["서비스ID"]] = {"source": source, "hash": k, "lines": lines}
         v = judge.judge(self.profile, lines)
         self.verdicts[s["서비스ID"]] = {"verdict": v["verdict"], "reason": v["reason"],
                                        "missing": v["missing"], "perks": v["perks"]}
@@ -438,7 +461,7 @@ class ExtractJudging(Judging):
                 k = self.keys[s["서비스ID"]]
                 cache.put(k, s["서비스ID"], self.version, lines)
                 for same in self.waiting.get(k, [s]):
-                    self._judge(same, lines)
+                    self._judge(same, lines, "llm", k)
 
         async def one(chunk):
             async with sem:
@@ -459,7 +482,7 @@ class ExtractJudging(Judging):
                     if s["서비스ID"] not in self.verdicts:          # 끝내 못 뽑음 → 정규식으로
                         lines = extract.extract(s)
                         for same in self.waiting.get(self.keys[s["서비스ID"]], [s]):
-                            self._judge(same, lines)
+                            self._judge(same, lines, "regex", self.keys[s["서비스ID"]])
                             self.fallback += 1
                 self.done_calls += 1
                 if self.first_at is None:

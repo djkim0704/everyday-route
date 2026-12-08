@@ -93,6 +93,18 @@ def result_job(job_id: str):
     return {"job_id": job_id, **job.view()}
 
 
+@app.get("/results/jobs/{job_id}/{benefit_id}")
+def result_trace(job_id: str, benefit_id: str):
+    """판정 과정: 원문 → 뽑은 조건(저장됨 · LLM · 정규식, 글 해시) → 조건마다 충족/불충족/모름 → 최종 판정"""
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "판단 작업을 찾을 수 없습니다 (1시간이 지났거나 api 를 다시 켰어요)")
+    t = selectors.trace_get(job, benefit_id)
+    if t is None:
+        raise HTTPException(404, "이 작업에서 판정한 지원금이 아닙니다 (아직 판정 중일 수 있어요)")
+    return t
+
+
 @app.get("/results/{benefit_id}")
 def result(benefit_id: str):
     """지원금 하나의 상세"""

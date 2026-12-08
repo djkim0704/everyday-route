@@ -4,6 +4,7 @@
 결과는 api 가 백그라운드로 판단하고, 화면은 /results/part 를 1초마다 불러 쌓인 결과로 바꾼다.
 판단이 끝나면 많이 빠진 정보를 묻고(/results/refine), 답하면 불확실한 것만 다시 판단한다.
 """
+import json
 from django.core.cache import cache
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -124,6 +125,12 @@ def results_part(request):
 
 
 def detail(request, benefit_id):
-    """지원금 하나의 상세 화면"""
+    """지원금 하나의 상세 화면. ?job= 이 있으면 위에 판정 과정(원문 → 뽑은 조건 → 조건마다 판정 → 최종)도"""
     b, err = api.call("GET", f"/results/{benefit_id}")
-    return render(request, "detail.html", {"b": b, "error": err})
+    trace = trace_json = None
+    job = request.GET.get("job")
+    if job and b:
+        trace, _ = api.call("GET", f"/results/jobs/{job}/{benefit_id}")
+        if trace and trace.get("lines") is not None:
+            trace_json = json.dumps(trace["lines"], ensure_ascii=False, indent=1)
+    return render(request, "detail.html", {"b": b, "error": err, "trace": trace, "trace_json": trace_json})
