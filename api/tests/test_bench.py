@@ -22,7 +22,7 @@ class CompareTest(unittest.TestCase):
         d = bench.compare(run(a="해당 안 됨", b="아마 해당", c="확인 필요"),
                           run(a="해당", b="해당 안 됨", c="확인 필요"))
         self.assertEqual(d["missed"], ["a"])
-        self.assertEqual(d["gained"], ["b"])
+        self.assertEqual(d["gained"], [])                      # 아마 해당은 화면에 안 보임 → 새로 해당 아님
         self.assertAlmostEqual(d["agree"], 33.3)
 
     def test_filter_changed(self):

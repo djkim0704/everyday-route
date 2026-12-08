@@ -72,13 +72,8 @@ class Profile(BaseModel):
     kids: str | None = None       # 자녀를 안 골랐을 때 자녀 수 (options.KIDS)
     pregnancy: str | None = None  # options.PREGNANCY
     income: str | None = None
+    housing: str | None = None    # 사는 집 (options.HOUSING)
     codes: list[str] = []         # 우리 집 해당 (options.HOUSE_CODES)
-    extra: dict[str, str] = {}    # 집 · 추가 질문의 답 {질문 key: 선택 key} (options.QUESTIONS)
-
-
-class ResultsIn(Profile):
-    """POST /results 본문: 상황 + (추가 질문에 답했으면) 이전 작업 id"""
-    base_job: str | None = None
 
 
 @app.get("/options")
@@ -96,10 +91,9 @@ def _job(job_id: str) -> jobs.Job:
 
 
 @app.post("/results")
-async def results(p: ResultsIn):
-    """조건으로 거른 뒤 판정을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업).
-    base_job(이전 작업)을 주면 추가 질문에 답한 뒤 다시 판정한 것으로 표시한다"""
-    job_id, job = jobs.start(p.model_dump(exclude={"base_job"}), recheck=bool(p.base_job and jobs.get(p.base_job)))
+async def results(p: Profile):
+    """조건으로 거른 뒤 판정을 시작한다. 바로 job_id 와 지금 상태를 돌려준다 (같은 상황이면 1시간 동안 같은 작업)"""
+    job_id, job = jobs.start(p.model_dump())
     return {"job_id": job_id, **job.view()}
 
 

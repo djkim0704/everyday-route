@@ -7,12 +7,12 @@
 api/                FastAPI (8001)
   app/              서버가 돌 때 쓰는 것
     main.py           주소만 (받고 → options · jobs · detail · places 부르고 → 돌려주기)
-    options.py        입력 트리(사는 곳 → 받는 사람 나·자녀·부모님 → 사람마다 → 우리 집) · 추가 질문, 상황 검사,
+    options.py        입력 트리(사는 곳 → 받는 사람 나·자녀·부모님 → 사람마다 → 우리 집), 상황 검사,
                       상황 → 받는 사람별 정보 · 우리 집 코드(1인가구 · 한부모 · 다자녀 · 무주택은 계산)
     search.py         1차 거르기: 지역 · 사용자구분 · 지원조건 코드 (나이 코드는 고른 사람 중 한 명이라도 맞으면 통과, AI 없음)
     jobs.py           판정 작업: 저장된 조건 찾기 → 없는 것만 LLM 뽑기 → judge 로 판정, 작업 보관 (메모리, 같은 상황은 1시간 재사용)
     ai.py             LLM 조건 뽑기: extract.json 읽기 → 프롬프트 → claude -p (Haiku) → 결과 다듬기(normalize)
-    judge.py          뽑은 조건 JSON 을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
+    judge.py          뽑은 조건 JSON 을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨 (화면에는 해당만, jobs.view)
     cache.py          LLM 이 뽑은 조건 저장소 (메모리, 키 = 뽑기 버전 + 지원대상 + 선정기준 해시). 나중에 Redis 로 시험
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
     places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
@@ -39,7 +39,6 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | `/results/part?job=` 결과 본문 (판단 중 1초마다) | `GET /results/jobs/{job_id}` | 지금까지 판단한 결과 · 진행(`status` running\|done\|failed, `judged`/`searched`, `done_calls`/`llm_calls`) · 측정(`first_seconds`, `seconds`, `cost_usd`, `tokens_in`·`tokens_out`) |
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 뽑은 조건(저장됨 · LLM, 글 해시) → 조건마다 충족/불충족/모름 → 최종 |
-| `/results/refine` 추가 질문 답 (POST) | `POST /results` + `extra`·`base_job` | 판단이 끝나면 `questions`(많이 빠진 정보 3개)를 묻고, 답(`income` 또는 `extra`)과 이전 작업 `base_job` 을 주면 '아마 해당'·'확인 필요'만 다시 판단 (`rechecked`) |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
 
 에러는 `{"error": "메시지"}` + 4xx/5xx.

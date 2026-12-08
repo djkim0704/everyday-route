@@ -105,7 +105,7 @@ class JobTest(Base):
 
     def test_bad_profile(self):
         for bad in ({"codes": ["XX9999"]}, {"income": "JA9999"}, {"targets": ["parent"]},
-                    {"extra": {"housing": "castle"}}, {"extra": {"nope": "x"}}, {"extra": {"income": "JA0201"}}):
+                    {"housing": "castle"}, {"kids": "seven"}):
             with self.assertRaises(options.BadProfile):
                 jobs.Job({**PROFILE, **bad})
 
@@ -114,6 +114,20 @@ class JobTest(Base):
         t = job.trace("S000")
         self.assertEqual((t["source"], t["lines"], t["steps"][0]["state"]), ("llm", YOUTH, "yes"))
         self.assertIsNone(job.trace("S999"))
+
+
+class ShownTest(Base):
+    def test_only_yes_shown(self):
+        """화면(items)에는 '해당'만. 나머지는 counts 에만"""
+        under_30 = [{"text": "만 30세 이상", "mode": "any", "preferential": False, "open": False,
+                     "conds": [{"type": "age", "min": 30}]}]
+        unknown = [{"text": "중위소득 150% 이하", "mode": "any", "preferential": False, "open": False,
+                    "conds": [{"type": "income", "max": 150}]}]
+        for lines, counts in ((under_30, {"해당 안 됨": 14}), (unknown, {"확인 필요": 14})):
+            cache.clear()
+            v = self.run_job(Calls(lines=lines)).view()
+            self.assertEqual(v["items"], [])
+            self.assertEqual({k: n for k, n in v["counts"].items() if n}, counts)
 
 
 class PeopleJobTest(Base):
@@ -131,7 +145,7 @@ class PeopleJobTest(Base):
     def test_child_service_without_child_chosen(self):
         job = self.run_job(Calls(for_="child", lines=self.UNDER_7))     # 나만 고름 → 자녀 대상은 안 보임
         v = job.view()
-        self.assertEqual((v["items"], v["excluded"], v["other_target"]), ([], [], 14))
+        self.assertEqual((v["items"], v["other_target"]), ([], 14))
         self.assertEqual(v["people"], ["나 · 만 27세"])
 
     def test_household_service_goes_to_me(self):
@@ -139,35 +153,6 @@ class PeopleJobTest(Base):
         self.assertEqual({i["person"] for i in job.view()["items"]}, {"나 · 만 27세"})
         only_child = {**PROFILE, "targets": ["child"], "me": None, "children": [{"age": 3}]}
         self.assertEqual(self.run_job(Calls(for_="household"), only_child).view()["other_target"], 14)
-
-
-class QuestionTest(Base):
-    """추가 질문: '아마 해당' · '확인 필요'에서 많이 빠진 정보를 묻는다"""
-
-    def job(self, profile=PROFILE, table=None):
-        job = self.run_job(Calls(), profile)
-        for sid, (verdict, missing) in (table or {}).items():
-            job.verdicts[sid] = {"verdict": verdict, "reason": "", "missing": missing, "perks": [], "for": "self",
-                                 "person": "나 · 만 27세"}
-        return job
-
-    def table(self):
-        t = {f"S{i:03d}": ("확인 필요", ["소득", "주거 형태"]) for i in range(0, 6)}
-        t.update({f"S{i:03d}": ("아마 해당", ["거주 기간"]) for i in range(6, 11)})
-        t.update({"S011": ("확인 필요", ["재산"])})              # 재산은 1개뿐 → 안 물음
-        return t
-
-    def test_questions_by_count(self):
-        q = self.job(table=self.table()).view()["questions"]
-        self.assertEqual([(x["key"], x["count"]) for x in q], [("income", 6), ("housing", 6), ("residence", 5)])
-
-    def test_answered_not_asked_again(self):
-        job = self.job({**PROFILE, "income": "JA0203", "extra": {"housing": "monthly"}}, self.table())
-        self.assertEqual([x["key"] for x in job.view()["questions"]], ["residence"])
-
-    def test_recheck(self):
-        with mock.patch.object(ai, "extract", Calls()):
-            self.assertEqual(jobs.Job(PROFILE, recheck=True).view()["rechecked"], 14)
 
 
 class SplitTest(unittest.TestCase):

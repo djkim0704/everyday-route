@@ -2,7 +2,7 @@
 
 /  입력  →  /results  결과(목록 | 지도 탭)  →  /results/{id}  상세
 결과는 api 가 백그라운드로 판단하고, 화면은 /results/part 를 1초마다 불러 쌓인 결과로 바꾼다.
-판단이 끝나면 많이 빠진 정보를 묻고(/results/refine), 답하면 불확실한 것만 다시 판단한다.
+결과에는 '해당'만 온다 (api jobs.view).
 """
 import json
 from django.core.cache import cache
@@ -11,9 +11,6 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 
 from pages import api
-
-VERDICTS = [("해당", "해당돼요", "ok"), ("아마 해당", "아마 해당돼요", "maybe"), ("확인 필요", "확인이 필요해요", "chk")]
-
 
 def _options():
     """입력 항목 (api /options). 자주 부르니 10분 동안 캐시"""
@@ -76,8 +73,7 @@ def _from_form(q) -> dict:
             "children": _rows(q, "child", 8) if "child" in targets else [],
             "parents": _rows(q, "parent", 4) if "parent" in targets else [],
             "spouse": spouse, "kids": q.get("kids") or None, "pregnancy": q.get("pregnancy") or None,
-            "income": q.get("income") or None, "codes": q.getlist("codes"),
-            "extra": {"housing": q["housing"]} if q.get("housing") else {}}
+            "income": q.get("income") or None, "housing": q.get("housing") or None, "codes": q.getlist("codes")}
 
 
 def _tags(data, profile, filters):
@@ -95,28 +91,24 @@ def _tags(data, profile, filters):
         tags.append(filters["pregnancy"].get(profile["pregnancy"], ""))
     if profile.get("income"):
         tags.append(filters["income"].get(profile["income"], ""))
+    if profile.get("housing"):
+        tags.append(filters["housing"].get(profile["housing"], ""))
     tags += [filters["house_codes"].get(c, c) for c in profile.get("codes") or []]
-    qs = filters.get("questions", {})
-    tags += [qs[k]["options"].get(v, v) for k, v in (profile.get("extra") or {}).items() if k in qs]
     return tags
 
 
 def _body(data, profile, view):
-    """결과 본문(_results_body.html)에 넘길 값: 받는 사람별 묶음(안에서 판정 순), 개수, 입력 태그, 측정 값"""
+    """결과 본문(_results_body.html)에 넘길 값: 받는 사람별 묶음, 입력 태그, 진행 · 측정 값"""
     filters, _ = _options()
-    tone = {key: t for key, _, t in VERDICTS}
     groups = []
     for person in data.get("people", []):
-        items = [{**i, "tone": tone[i["verdict"]]} for i in data["items"] if i.get("person") == person]
+        items = [i for i in data["items"] if i.get("person") == person]
         if items:
             groups.append({"title": person, "items": items})
-    counts = data["counts"]
     return {
         "data": data, "view": view, "tags": _tags(data, profile, filters), "groups": groups,
         "running": data["status"] == "running",
         "progress": round(100 * data["judged"] / data["searched"]) if data["searched"] else 100,
-        "count_yes": counts["해당"], "count_maybe": counts["아마 해당"],
-        "count_check": counts["확인 필요"], "count_no": counts["해당 안 됨"],
     }
 
 
@@ -131,32 +123,11 @@ def results(request):
     if not profile:
         return redirect("index")
     view = "map" if request.GET.get("view") == "map" else "list"
-    base_job = request.session.pop("base_job", None)   # 추가 질문에 답한 직후 한 번만
-    data, err = api.call("POST", "/results", json={**profile, "base_job": base_job})
+    data, err = api.call("POST", "/results", json=profile)
     ctx = {"error": err or (data and data["error"]), "kakao_js_key": settings.KAKAO_JS_KEY}
     if data:
         ctx.update(_body(data, profile, view))
     return render(request, "results.html", ctx)
-
-
-def results_refine(request):
-    """추가 질문의 답을 세션 상황에 더하고, 이전 작업(job)을 base 로 다시 판단하러 /results 로 보낸다.
-    소득은 profile.income 에, 나머지는 profile.extra 에. '모름'(빈 값)은 넣지 않는다"""
-    profile = _profile(request)
-    if request.method != "POST" or not profile:
-        return redirect("results")
-    extra = dict(profile.get("extra") or {})
-    for k, v in request.POST.items():
-        if not k.startswith("q_") or not v:
-            continue
-        if k == "q_income":
-            profile["income"] = v
-        else:
-            extra[k[2:]] = v
-    profile["extra"] = extra
-    request.session["profile"] = profile
-    request.session["base_job"] = request.POST.get("job")
-    return redirect("results")
 
 
 def results_part(request):

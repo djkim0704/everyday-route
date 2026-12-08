@@ -22,7 +22,7 @@ FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))   # 첫 결과를 �
 EXTRACT_CHUNK = int(os.environ.get("EXTRACT_CHUNK", "5"))
 PARALLEL = int(os.environ.get("JUDGE_PARALLEL", "12"))
 VERDICT_ORDER = {"해당": 0, "아마 해당": 1, "확인 필요": 2, "해당 안 됨": 3}
-UNSURE = ("아마 해당", "확인 필요")
+SHOWN = "해당"   # 화면(items · 지도)에는 이 판정만. 나머지는 counts 와 판정 과정에만
 TTL = 60 * 60
 
 
@@ -36,16 +36,14 @@ def split(rows: list, first: int, size: int) -> list[list]:
 
 class Job:
     """판정 한 번. 묶음이 끝날 때마다 결과가 쌓이고 view() 로 지금까지 결과를 본다.
-    recheck: 추가 질문에 답한 뒤의 작업 (판정이 코드라 저장된 조건으로 전부 바로 다시 판정한다)
     cache_mode: use(기본) · refresh(저장된 것을 안 읽고 새로 뽑아 덮어씀, bench 용)"""
 
-    def __init__(self, profile: dict, *, recheck: bool = False, cache_mode: str = "use", first: int | None = None,
+    def __init__(self, profile: dict, *, cache_mode: str = "use", first: int | None = None,
                  size: int | None = None, parallel: int | None = None, model: str | None = None,
                  effort: str | None = None):
         options.check(profile)
         self.profile = profile
         self.rows = search.run(profile, store.services, store.conditions)
-        self.rechecked = len(self.rows) if recheck else None
         self.parallel = parallel or PARALLEL
         self.model, self.effort = model, effort
         self.version = ai.extract_version()
@@ -89,12 +87,11 @@ class Job:
                 best, person = v, p
         if best is None:
             best = {"verdict": "해당 안 됨", "reason": f"{judge.FOR_LABELS[for_]} 대상 지원금이에요 (고르지 않음).",
-                    "missing": [], "perks": []}
+                    "perks": []}
         self.sources[s["서비스ID"]] = {"source": source, "hash": k, "for": for_, "lines": data["lines"],
                                       "places": data["places"], "person": person}
-        missing = [m for m in best["missing"] if m in options.QUESTION_BY_LABEL] if best["verdict"] in UNSURE else []
-        self.verdicts[s["서비스ID"]] = {"verdict": best["verdict"], "reason": best["reason"], "missing": missing,
-                                       "perks": best["perks"], "for": for_, "person": person["label"] if person else None}
+        self.verdicts[s["서비스ID"]] = {"verdict": best["verdict"], "reason": best["reason"], "perks": best["perks"],
+                                       "for": for_, "person": person["label"] if person else None}
 
     async def _ask(self, chunk: list[dict]) -> None:
         """묶음 하나를 뽑아 저장하고 판정한다. 답에 빠진 서비스가 있으면 RuntimeError"""
@@ -138,30 +135,15 @@ class Job:
         self.finished_at = time.monotonic()
         self.status = "failed" if self.errors else "done"
 
-    def questions(self) -> list[dict]:
-        """'아마 해당'·'확인 필요'에서 많이 빠진 정보 순으로 아직 안 물은 질문 MAX_QUESTIONS 개
-        (MIN_QUESTION_COUNT 개 넘게 갈리는 것만). count = 그 정보가 빠진 서비스 수"""
-        answered = set(self.profile.get("extra") or {}) | ({"income"} if self.profile.get("income") else set())
-        counts: dict[str, int] = {}
-        for v in self.verdicts.values():
-            for label in v["missing"]:
-                key = options.QUESTION_BY_LABEL[label]
-                if key not in answered:
-                    counts[key] = counts.get(key, 0) + 1
-        top = sorted(((k, n) for k, n in counts.items() if n >= options.MIN_QUESTION_COUNT),
-                     key=lambda kv: -kv[1])[:options.MAX_QUESTIONS]
-        return [{"key": k, "count": n, "ask": options.QUESTIONS[k]["ask"], "options": options.QUESTIONS[k]["options"]}
-                for k, n in top]
-
     def people(self) -> list[str]:
         """결과를 묶는 받는 사람 이름 순서: 고른 사람만, 나 · 자녀들 · 부모님들"""
         groups = options.people(self.profile)
         return [p["label"] for p in groups["self"] + groups["child"] + groups["parent"]]
 
     def view(self) -> dict:
-        """지금까지 판정한 결과. 고르지 않은 받는 사람 대상은 빼고(other_target 개수만),
-        '해당 안 됨'은 items 에서 빼고 판정 순서 → 서울시·자치구 먼저로 정렬"""
-        items, excluded, counts, other = [], [], {k: 0 for k in VERDICT_ORDER}, 0
+        """지금까지 판정한 결과. items 는 '해당'만 (서울시·자치구 먼저), counts 는 판정마다 개수,
+        other_target 은 고르지 않은 받는 사람 대상 개수"""
+        items, counts, other = [], {k: 0 for k in VERDICT_ORDER}, 0
         for s in self.rows:
             v = self.verdicts.get(s["서비스ID"])
             if not v:
@@ -170,21 +152,16 @@ class Job:
                 other += 1
                 continue
             counts[v["verdict"]] += 1
-            if v["verdict"] != "해당 안 됨":
+            if v["verdict"] == SHOWN:
                 items.append({**search.summary(s), "verdict": v["verdict"], "reason": v["reason"],
                               "for": v["for"], "person": v["person"], "places": self.sources[s["서비스ID"]]["places"]})
-            else:
-                excluded.append({"id": s["서비스ID"], "name": s.get("서비스명"), "org": s.get("소관기관명"),
-                                 "reason": v["reason"]})
-        items.sort(key=lambda i: (VERDICT_ORDER[i["verdict"]], not i["is_local"]))
+        items.sort(key=lambda i: not i["is_local"])
         now = self.finished_at or time.monotonic()
         return {
             "status": self.status,
             "error": f"조건 뽑기에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
-            "questions": self.questions() if self.status == "done" else [], "rechecked": self.rechecked,
             "people": self.people(), "other_target": other,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
-            "excluded": excluded if self.status != "running" else [],
             "cache_hits": self.cache_hits, "llm_calls": len(self.chunks), "done_calls": self.done_calls,
             "first_seconds": round(self.first_at - self.started, 1) if self.first_at else None,
             "seconds": round(now - self.started, 1),
@@ -199,7 +176,7 @@ class Job:
             return None
         src = self.sources[benefit_id]
         return {"id": benefit_id, "name": s.get("서비스명"), "target": s.get("지원대상"), "criteria": s.get("선정기준"),
-                "verdict": v["verdict"], "reason": v["reason"], "missing": v["missing"], "perks": v["perks"],
+                "verdict": v["verdict"], "reason": v["reason"], "perks": v["perks"],
                 "source": src["source"], "hash": src["hash"][:12], "lines": src["lines"],
                 "for": judge.FOR_LABELS[src["for"]], "person": v["person"],
                 "steps": judge.explain(judge.context(self.profile, src["person"]), src["lines"]) if src["person"] else []}
@@ -221,14 +198,14 @@ def _clean() -> None:
         del _by_key[key]
 
 
-def start(profile: dict, recheck: bool = False) -> tuple[str, Job]:
+def start(profile: dict) -> tuple[str, Job]:
     """판정을 시작하고 (작업 id, 작업) 을 돌려준다. 같은 상황의 작업이 있으면 그것 (실패한 것은 새로)"""
     _clean()
     key = hashlib.sha256(json.dumps(profile, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     jid = _by_key.get(key)
     if jid in _jobs and _jobs[jid].status != "failed":
         return jid, _jobs[jid]
-    job = Job(profile, recheck=recheck)
+    job = Job(profile)
     jid = uuid.uuid4().hex[:12]
     _jobs[jid], _by_key[key] = job, jid
     if job.status == "running":           # 저장된 조건만으로 다 판정했으면 돌릴 게 없다

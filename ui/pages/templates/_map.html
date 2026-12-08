@@ -13,10 +13,9 @@
   var job = "{{ data.job_id }}", map, overlays = [], last = null;
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
-  var tone = {"해당": "ok", "아마 해당": "maybe", "확인 필요": "chk"};
   function svcList(list) {
     return list.map(function (s) {
-      return '<a class="msvc" href="/results/' + s.id + '?job=' + job + '"><i class="dot ' + (tone[s.verdict] || "") + '"></i>' + esc(s.name) + '<span>' + esc(s.verdict) + '</span></a>';
+      return '<a class="msvc" href="/results/' + s.id + '?job=' + job + '"><i class="dot ok"></i>' + esc(s.name) + '</a>';
     }).join("");
   }
   function show(p) {

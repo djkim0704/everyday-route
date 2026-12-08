@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 from api.app import ai, jobs, store  # noqa: E402
 
 BENCH = ROOT / "bench"
-POSITIVE = {"해당", "아마 해당"}
+POSITIVE = {"해당"}   # 화면에 보이는 판정 (jobs.SHOWN)
 
 
 def _config(args) -> dict:
@@ -54,9 +54,9 @@ def compare(now: dict, base: dict) -> dict:
     a, b = now["verdicts"], base["verdicts"]
     common = [sid for sid in a if sid in b]
     same = sum(1 for sid in common if a[sid][0] == b[sid][0])
-    missed = [sid for sid in common if b[sid][0] in POSITIVE and a[sid][0] == "해당 안 됨"]
-    shown = sum(1 for sid in common if (a[sid][0] != "해당 안 됨") == (b[sid][0] != "해당 안 됨"))
-    gained = [sid for sid in common if b[sid][0] == "해당 안 됨" and a[sid][0] in POSITIVE]
+    missed = [sid for sid in common if b[sid][0] in POSITIVE and a[sid][0] not in POSITIVE]
+    shown = sum(1 for sid in common if (a[sid][0] in POSITIVE) == (b[sid][0] in POSITIVE))
+    gained = [sid for sid in common if b[sid][0] not in POSITIVE and a[sid][0] in POSITIVE]
     return {"common": len(common), "agree": round(100 * same / len(common), 1) if common else None,
             "shown_agree": round(100 * shown / len(common), 1) if common else None,
             "missed": missed, "gained": gained,
@@ -88,7 +88,7 @@ def report(results: list[dict], base: dict | None) -> None:
             print(f"  ! {r['id']} 실패한 호출: {e[:200]}")
     if not base:
         return
-    print("\n기준과 비교 (빠뜨림 = 기준 해당·아마 해당 → 지금 해당 안 됨)")
+    print("\n기준과 비교 (빠뜨림 = 기준 해당 → 지금 해당 아님)")
     by_id = {c["id"]: c for c in base["cases"]}
     for r in results:
         if r["id"] not in by_id:

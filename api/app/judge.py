@@ -5,8 +5,9 @@
       / 조건 줄 없이 누구나 대상 줄만 → 해당 / 아무것도 못 뽑음 → 확인 필요. 우대 줄은 판정에서 빼고 perks 로만.
 받는 사람: 서비스의 for(self · child · parent · household)로 고른 사람마다(candidates) 따로 판정한다.
   사람 조건(나이 · 장애 · 학생 · 고용 · 집단)은 받는 사람, who 가 applicant 면 신청하는 나와 비교하고,
-  가구 조건(가구 · 임신·출산 · 소득 · 주거 · 재산 · 거주 · 지역)은 우리 집과 비교한다.
-judge(ctx, lines) → {"verdict", "reason", "missing": [질문 label], "perks": [우대 줄 글]}   ctx = context(profile, 사람)
+  가구 조건(가구 · 임신·출산 · 소득 · 주거 · 지역)은 우리 집과 비교한다. 입력으로 묻지 않는 것(재산 · 거주 기간 등)은 모름.
+화면에는 '해당'만 보인다 (jobs.view). 나머지 판정은 판정 과정 · bench 용.
+judge(ctx, lines) → {"verdict", "reason", "perks": [우대 줄 글]}   ctx = context(profile, 사람)
 """
 from api.app import options
 
@@ -20,9 +21,6 @@ ONLY_OTHER_LEFT = "아마 해당"    # 뽑은 조건은 다 맞는데 조건으�
 
 # 사용자가 고른 구간 → (아래, 위). 조건 값과 구간이 걸치기만 하면 unknown
 INCOME_RANGE = {"JA0201": (0, 50), "JA0202": (51, 75), "JA0203": (76, 100), "JA0204": (101, 200), "JA0205": (201, INF)}
-ASSETS_RANGE = {"a1": (0, 50_000_000), "a2": (50_000_001, 130_000_000), "a3": (130_000_001, 300_000_000),
-                "a4": (300_000_001, INF)}
-RESIDENCE_RANGE = {"r1": (0, 5), "r2": (6, 12), "r3": (12, 36), "r4": (37, INF)}   # 개월
 AGE_WORDS = {"youth": (19, 39), "senior": (65, INF), "child": (0, 12)}
 
 # 조건 → 사람 코드 (options.people). 있으면 yes, 없으면 no. 자녀 · 부모님은 KNOWN_FOR_OTHERS 만 물었으니 나머지는 모름
@@ -38,19 +36,15 @@ NOT_EXPRESSIBLE = {"group.soldier", "group.artist", "group.victim", "group.defec
                    "group.farmer", "group.homeless", "group.special_worker"}
 FOR_LABELS = {"self": "나", "child": "자녀", "parent": "부모님", "household": "가구"}
 NOBODY = {"role": None, "label": "", "age": None, "sex": None, "work": None, "codes": set()}   # 신청하는 나를 안 고름 → 모름
-# 추가 질문 답으로 판정: 조건 → (질문 key, {답: 상태}, 그 밖의 답일 때). 답이 없으면 unknown + 그 질문
-EXTRA = {"housing.no_house": ("housing", {"own": NO}, YES),
-         "housing.monthly": ("housing", {"monthly": YES}, NO),
-         "housing.jeonse": ("housing", {"jeonse": YES}, NO),
-         "housing.rent": ("housing", {"monthly": YES, "jeonse": YES, "own": NO}, UNKNOWN),
-         "assistance.basic": ("assistance", {"basic": YES}, NO),
-         "assistance.near": ("assistance", {"near": YES}, NO)}
-NO_ASSISTANCE_INCOME = {"JA0203", "JA0204", "JA0205"}   # 수급·차상위를 안 물었어도 이 소득 구간이면 no
+# 사는 집(입력 '우리 집')으로 판정: 조건 → ({답: 상태}, 그 밖의 답일 때). 답이 없으면 모름
+HOUSING = {"housing.no_house": ({"own": NO}, YES),
+           "housing.monthly": ({"monthly": YES}, NO),
+           "housing.jeonse": ({"jeonse": YES}, NO),
+           "housing.rent": ({"monthly": YES, "jeonse": YES, "own": NO}, UNKNOWN)}
+ASSISTANCE = {"assistance.basic", "assistance.near"}     # 수급 · 차상위: 묻지 않음 → 모름
+NO_ASSISTANCE_INCOME = {"JA0203", "JA0204", "JA0205"}   # 이 소득 구간이면 수급 · 차상위는 no
 REGION_YES_WORDS = ("서울",)   # area 에 사용자 구나 이 말이 있으면 yes, 다른 지명이면 no, '32개 시·군'처럼 수만 있으면 unknown
 
-# 추가 질문 key → 화면 label (options.QUESTIONS 의 label 과 같아야 함)
-QUESTION_LABELS = {"income": "소득", "housing": "주거 형태", "assets": "재산", "residence": "거주 기간",
-                   "assistance": "수급·차상위"}
 WORDS = {"youth": "청년", "senior": "어르신", "child": "아동", "disabled": "장애", "single": "1인가구",
          "single_parent": "한부모", "many_kids": "다자녀", "multicultural": "다문화", "pregnant": "임신",
          "birth": "출산", "infertile": "난임", "student": "학생", "jobseeker": "구직", "worker": "재직",
@@ -101,13 +95,6 @@ def _range_state(lo_hi: tuple, cond_min=None, cond_max=None) -> str:
     return UNKNOWN
 
 
-def _ranged(table: dict, answer: str | None, question: str, **cond) -> tuple[str, str | None]:
-    """구간으로 고른 답(소득 · 재산 · 거주 기간) 비교. 답이 없으면 unknown + 그 질문"""
-    if not answer:
-        return UNKNOWN, question
-    return _range_state(table[answer], **cond), None
-
-
 def candidates(profile: dict, for_: str) -> list[dict]:
     """서비스 받는 사람(for) → 판정할 사람들. 고르지 않은 받는 사람이면 빈 목록 (결과에 안 보임).
     가구 대상(주거급여 · 생계급여 …)은 나를 골랐을 때만 나로 본다"""
@@ -116,53 +103,45 @@ def candidates(profile: dict, for_: str) -> list[dict]:
 
 
 def context(profile: dict, person: dict) -> dict:
-    """판정에 쓰는 값: 받는 사람(target) · 신청하는 나(applicant) · 우리 집 코드(house) · 구 · 소득 · 추가 답"""
+    """판정에 쓰는 값: 받는 사람(target) · 신청하는 나(applicant) · 우리 집 코드(house) · 구 · 소득 · 사는 집"""
     me = options.people(profile)["self"]
-    return {"district": profile["district"], "income": profile.get("income"), "extra": profile.get("extra") or {},
+    return {"district": profile["district"], "income": profile.get("income"), "housing": profile.get("housing"),
             "house": options.house_codes(profile), "target": person, "applicant": me[0] if me else NOBODY}
 
 
-def check(c: dict, me: dict) -> tuple[str, str | None]:
-    """조건 하나 → (yes|no|unknown, 모르면 물어볼 질문 key). me = context(...)"""
+def check(c: dict, me: dict) -> str:
+    """조건 하나 → yes | no | unknown. me = context(...)"""
     t, v = c["type"], c.get("value")
-    extra = me.get("extra") or {}
     key = f"{t}.{v}"
     person = me["applicant"] if c.get("who") == "applicant" else me["target"]
     if t == "age":
         lo, hi = AGE_WORDS[v] if v else (c.get("min"), c.get("max"))
         if person["age"] is None:
-            return UNKNOWN, None
-        return _range_state((person["age"], person["age"]), lo, hi), None
+            return UNKNOWN
+        return _range_state((person["age"], person["age"]), lo, hi)
     if t == "income":
-        return _ranged(INCOME_RANGE, me.get("income"), "income", cond_max=c["max"])
-    if t == "assets":
-        return _ranged(ASSETS_RANGE, extra.get("assets"), "assets", cond_max=c["max_won"])
-    if t == "residence":
-        return _ranged(RESIDENCE_RANGE, extra.get("residence"), "residence", cond_min=c["min_months"])
+        return _range_state(INCOME_RANGE[me["income"]], cond_max=c["max"]) if me.get("income") else UNKNOWN
     if t == "region":
         if v == "facility_near":            # 발전소 · 공항 등 시설 주변 지역: 서울 세 구에는 없음
-            return NO, None
+            return NO
         area = c.get("area", "")
         if me["district"] in area or any(w in area for w in REGION_YES_WORDS):
-            return YES, None
-        return (UNKNOWN if area[:1].isdigit() else NO), None
+            return YES
+        return UNKNOWN if area[:1].isdigit() else NO
     if key in HOUSE_CODES:
-        return (YES if HOUSE_CODES[key] in me["house"] else NO), None
+        return YES if HOUSE_CODES[key] in me["house"] else NO
     if key in PERSON_CODES:
         if person["role"] is None or (person["role"] != "self" and key not in KNOWN_FOR_OTHERS):
-            return UNKNOWN, None
-        return (YES if PERSON_CODES[key] in person["codes"] else NO), None
+            return UNKNOWN
+        return YES if PERSON_CODES[key] in person["codes"] else NO
     if key in NOT_EXPRESSIBLE:
-        return NO, None
-    if key in EXTRA:
-        question, answers, otherwise = EXTRA[key]
-        answer = extra.get(question)
-        if not answer and question == "assistance" and me.get("income") in NO_ASSISTANCE_INCOME:
-            return NO, None
-        if not answer:
-            return UNKNOWN, question
-        return answers.get(answer, otherwise), None
-    return UNKNOWN, None
+        return NO
+    if key in HOUSING:
+        answers, otherwise = HOUSING[key]
+        return answers.get(me["housing"], otherwise) if me.get("housing") else UNKNOWN
+    if key in ASSISTANCE:
+        return NO if me.get("income") in NO_ASSISTANCE_INCOME else UNKNOWN
+    return UNKNOWN
 
 
 def _combine(states: list[str], mode: str) -> str:
@@ -172,8 +151,8 @@ def _combine(states: list[str], mode: str) -> str:
 
 
 def judge(me: dict, lines: list[dict]) -> dict:
-    """서비스 하나 판정 → {verdict, reason, missing, perks}"""
-    perks, failed, unknown_q, unknown_other, met, other_lines, any_cond = [], [], [], 0, [], 0, False
+    """서비스 하나 판정 → {verdict, reason, perks}"""
+    perks, failed, unknown, met, other_lines, any_cond = [], [], [], [], 0, False
     open_lines = 0
     for line in lines:
         if line["preferential"]:            # 우대 줄: 판정에서 빼고 표시만
@@ -187,38 +166,31 @@ def judge(me: dict, lines: list[dict]) -> dict:
             other_lines += 1
             continue
         any_cond = True
-        results = [(c, *check(c, me)) for c in line["conds"]]
-        state = _combine([st for _, st, _ in results], line["mode"])
+        results = [(c, check(c, me)) for c in line["conds"]]
+        state = _combine([st for _, st in results], line["mode"])
         if state == NO:
-            failed += [c for c, st, _ in results if st == NO][:1]
+            failed += [c for c, st in results if st == NO][:1]
         elif state == UNKNOWN:
-            qs = [q for _, st, q in results if st == UNKNOWN and q]
-            unknown_q += qs
-            unknown_other += 0 if qs else 1
+            unknown += [c for c, st in results if st == UNKNOWN][:1]
         else:
-            met += [c for c, st, _ in results if st == YES][:1]
-    missing = list(dict.fromkeys(QUESTION_LABELS[q] for q in unknown_q))
+            met += [c for c, st in results if st == YES][:1]
     if failed:
-        return {"verdict": "해당 안 됨", "reason": f"{describe(failed[0])} 조건과 맞지 않아요.", "missing": [], "perks": perks}
-    if unknown_q or unknown_other:
-        reason = (f"{' · '.join(missing)}을(를) 알면 판단할 수 있어요." if missing
-                  else "조건 일부가 글로만 적혀 있어 직접 확인이 필요해요.")
-        return {"verdict": "확인 필요", "reason": reason, "missing": missing, "perks": perks}
+        return {"verdict": "해당 안 됨", "reason": f"{describe(failed[0])} 조건과 맞지 않아요.", "perks": perks}
+    if unknown:
+        return {"verdict": "확인 필요", "reason": f"{describe(unknown[0])} 조건은 알 수 없어요.", "perks": perks}
     if not any_cond and open_lines and not other_lines:
-        return {"verdict": OPEN_ONLY, "reason": "누구나 신청할 수 있어요.", "missing": [], "perks": perks}
+        return {"verdict": OPEN_ONLY, "reason": "누구나 신청할 수 있어요.", "perks": perks}
     if not any_cond:
-        return {"verdict": NO_CONDITIONS, "reason": "조건이 글로만 적혀 있어 직접 확인이 필요해요.",
-                "missing": [], "perks": perks}
+        return {"verdict": NO_CONDITIONS, "reason": "조건이 글로만 적혀 있어 직접 확인이 필요해요.", "perks": perks}
     names = " · ".join(dict.fromkeys(describe(c) for c in met))
     if other_lines:
-        return {"verdict": ONLY_OTHER_LEFT, "reason": f"{names} 조건은 맞아요. 글로만 적힌 조건이 더 있어요.",
-                "missing": [], "perks": perks}
-    return {"verdict": "해당", "reason": f"{names} 조건이 맞아요.", "missing": [], "perks": perks}
+        return {"verdict": ONLY_OTHER_LEFT, "reason": f"{names} 조건은 맞아요. 글로만 적힌 조건이 더 있어요.", "perks": perks}
+    return {"verdict": "해당", "reason": f"{names} 조건이 맞아요.", "perks": perks}
 
 
 def explain(me: dict, lines: list[dict]) -> list[dict]:
     """판정 과정 (화면에서 보기용): 줄마다 무엇으로 보고 조건마다 충족/불충족/모름인지.
-    [{text, kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state, question}]}]"""
+    [{text, kind: 우대|누구나|기타|그리고|또는, state, conds: [{desc, state}]}]"""
     out = []
     for line in lines:
         item = {"text": line.get("text", ""), "conds": [], "state": None}
@@ -231,8 +203,7 @@ def explain(me: dict, lines: list[dict]) -> list[dict]:
         else:
             item["kind"] = "또는" if line["mode"] == "any" else "그리고"
         for c in line["conds"]:
-            st, q = check(c, me)
-            item["conds"].append({"desc": describe(c), "state": st, "question": QUESTION_LABELS.get(q) if q else None})
+            item["conds"].append({"desc": describe(c), "state": check(c, me)})
         if item["state"] is None and item["conds"] and item["kind"] != "우대":
             item["state"] = _combine([c["state"] for c in item["conds"]], line["mode"])
         out.append(item)

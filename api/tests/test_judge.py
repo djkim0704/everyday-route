@@ -9,7 +9,7 @@ from api.app import ai, judge as J  # noqa: E402
 
 # 광진구 27세 남 · 구직 중 · 혼자 삶 (1인가구는 배우자 없음 + 자녀 없음으로 계산)
 PROFILE = {"district": "광진구", "targets": ["self"], "me": {"age": 27, "sex": "M", "work": "jobseeker", "codes": []},
-           "spouse": False, "kids": "none", "income": None, "codes": [], "extra": {}}
+           "spouse": False, "kids": "none", "income": None, "codes": []}
 
 
 def ctx(profile=PROFILE, role="self", i=0):
@@ -51,19 +51,19 @@ class JudgeTest(unittest.TestCase):
 
     def test_unknown_asks(self):
         r = self.v(line("기준 중위소득 150% 이하", income(150)))
-        self.assertEqual((r["verdict"], r["missing"]), ("확인 필요", ["소득"]))
+        self.assertEqual((r["verdict"], r["reason"]), ("확인 필요", "중위소득 150% 이하 조건은 알 수 없어요."))
         self.assertEqual(self.v(line("", income(150)), ctx({**PROFILE, "income": "JA0202"}))["verdict"], "해당")
         self.assertEqual(self.v(line("", income(60)), ctx({**PROFILE, "income": "JA0202"}))["verdict"], "확인 필요")
         self.assertEqual(self.v(line("", income(50)), ctx({**PROFILE, "income": "JA0204"}))["verdict"], "해당 안 됨")
 
-    def test_extra_answers(self):
+    def test_housing(self):
         youth_no_house = line("무주택 청년", AGE_19_39, NO_HOUSE, mode="all")
-        self.assertEqual(self.v(youth_no_house)["missing"], ["주거 형태"])
-        self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "extra": {"housing": "monthly"}}))["verdict"], "해당")
-        self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "extra": {"housing": "own"}}))["verdict"], "해당 안 됨")
+        self.assertEqual(self.v(youth_no_house)["verdict"], "확인 필요")
+        self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "housing": "monthly"}))["verdict"], "해당")
+        self.assertEqual(self.v(youth_no_house, ctx({**PROFILE, "housing": "own"}))["verdict"], "해당 안 됨")
 
     def test_assistance_inferred_from_income(self):
-        self.assertEqual(self.v(line("기초생활수급자", BASIC))["missing"], ["수급·차상위"])
+        self.assertEqual(self.v(line("기초생활수급자", BASIC))["verdict"], "확인 필요")
         self.assertEqual(self.v(line("기초생활수급자", BASIC), ctx({**PROFILE, "income": "JA0204"}))["verdict"], "해당 안 됨")
 
     def test_open_and_preferential(self):
@@ -95,7 +95,7 @@ class PeopleTest(unittest.TestCase):
     FAMILY = {"district": "광진구", "targets": ["self", "child", "parent"],
               "me": {"age": 34, "sex": "F", "work": "worker", "codes": ["JA0328"]},
               "children": [{"age": 4}, {"age": 9, "disabled": True}], "parents": [{"age": 72, "together": True}],
-              "spouse": False, "income": "JA0202", "codes": [], "extra": {}}
+              "spouse": False, "income": "JA0202", "codes": []}
     UNDER_7 = {"type": "age", "max": 6}
 
     def test_child_age_is_child(self):
