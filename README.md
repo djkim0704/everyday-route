@@ -78,6 +78,6 @@ uv run --no-project --with-requirements requirements.txt --env-file .env uvicorn
 cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt --env-file ../.env python manage.py runserver 8000
 ```
 
-키 (.env, 실행할 때 환경변수로 들어감 · 코드는 os.environ 만 읽음): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(주변 기관 검색, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록). 저장소 위치 `EXTRACT_CACHE`. AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `EXTRACT_CHUNK`(5), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
+키 (.env, 실행할 때 환경변수로 들어감 · 코드는 os.environ 만 읽음): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(주변 기관 검색, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록). AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `EXTRACT_CHUNK`(5), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
 
 결과 화면 위 점선 상자는 측정 바다: 판단 진행, 첫 결과까지 · 전체 시간, AI 호출 수, 비용, 토큰. 예시(송파구 33세 임신 중 380개): 첫 결과 7.2초, 전체 42.9초, 호출 20번, $0.07.

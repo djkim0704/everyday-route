@@ -1,5 +1,5 @@
 {
-  "_설명": "서비스 글에서 조건을 뽑는 기준. LLM(api/app/ai.py extract)은 conditions 의 종류 · fields · words 와 llm.rules 대로 뽑고, 코드(api/app/extract.py normalize)가 이 파일에 없는 값은 버린다. 여기 있는 글이 프롬프트가 되므로 고치면 저장된 뽑기 결과는 모두 다시 뽑는다.",
+  "_설명": "서비스 글에서 조건을 뽑는 기준. LLM(api/app/ai.py extract)은 conditions 의 종류 · fields · words 와 llm.rules 대로 뽑고, 코드(api/app/ai.py normalize)가 이 파일에 없는 값은 버리고, for · who 를 다듬는다(who 는 applicant 일 때만 남김). 여기 있는 글이 프롬프트가 되므로 고치면 저장된 뽑기 결과는 모두 다시 뽑는다.",
   "version": 2,
   "llm": {
     "_설명": "LLM 에게 주는 뽑기 규칙. 판정(맞다/아니다)은 시키지 않고 조건만 뽑게 한다. 바꾸면 저장된 뽑기 결과는 모두 다시 뽑는다(해시가 바뀜)",
