@@ -15,7 +15,7 @@ python3 api/scripts/bench.py --label <짧은 이름> [--first N] [--chunk N] [--
 python3 api/scripts/bench.py --save-baseline --label baseline     # 기준 결과 다시 만들기 (사용자가 원할 때만)
 ```
 - 설정을 안 주면 api 기본값 (haiku · low · 첫 묶음 5 · 묶음 5 · 동시 12, 저장된 조건은 다시 씀 · 새로 뽑아 재려면 `--cache refresh`).
-- 예시는 `bench/cases.json` (광진 2 · 송파 1 · 강동 1). 예시를 더하면 기준에 없어 비교가 "기준에 없음"으로 나온다 → 기준 다시 만들기를 제안.
+- 예시는 `bench/cases.json` (지역은 시군구 코드, 광진 3 · 송파 1 · 강동 2). 예시를 더하면 기준에 없어 비교가 "기준에 없음"으로 나온다 → 기준 다시 만들기를 제안.
 - 실행마다 `bench/runs/<시각>_<label>.json` (git 에 안 올림).
 
 ## 결과 읽기

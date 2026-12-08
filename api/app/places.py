@@ -16,12 +16,13 @@ KAKAO_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
 RADIUS = 5000          # m, 카카오 최대 20000
 SEARCH_TTL = 24 * 3600
 
-# 종류 → (검색어, 카테고리 맨 끝에 들어 있어야 하는 말, 이름이 이렇게 끝나면 먼저). 검색어의 {district} 는 사용자 구
+# 종류 → (검색어, 카테고리 맨 끝에 들어 있어야 하는 말, 이름이 이렇게 끝나면 먼저). 검색어의 {area} 는 사용자 지역 이름
+# ('서울특별시 광진구', 세종 · 제주는 시도 이름) → '서울특별시 광진구청' · '세종특별자치시청'
 # 거리순 검색은 주차장 · 화장실 · 분소도 섞여 나와서 카테고리로 거르고 본 건물 이름을 먼저 고른다
 SEARCH = {
     "community_center": ("행정복지센터", ("행정복지센터", "주민센터"), ("주민센터", "행정복지센터")),
-    "district_office": ("{district}청", ("구청",), ("구청",)),
-    "health_center": ("{district} 보건소", ("보건소",), ("보건소",)),
+    "district_office": ("{area}청", ("구청", "시청", "군청", "도청"), ("구청", "시청", "군청", "도청")),
+    "health_center": ("{area} 보건소", ("보건소",), ("보건소",)),
     "job_center": ("고용복지플러스센터", ("고용센터", "고용복지"), ("센터",)),
     "welfare_center": ("종합사회복지관", ("사회복지관", "복지관"), ("복지관",)),
     "nps": ("국민연금공단", ("국민연금공단",), ("지사",)),
@@ -30,7 +31,7 @@ SEARCH = {
     "tax_office": ("세무서", ("세무서",), ("세무서",)),
 }
 NOT_ON_MAP = ("online", "other")
-OWN_DISTRICT = ("district_office", "health_center")   # 가까운 곳이 아니라 내가 사는 구의 기관으로 가야 함 → 반경 없이 이름으로
+OWN_DISTRICT = ("district_office", "health_center")   # 가까운 곳이 아니라 내가 사는 시군구의 기관으로 가야 함 → 반경 없이 이름으로
 
 _cache: dict[tuple, tuple[float, list]] = {}
 
@@ -65,19 +66,19 @@ def _meters(lat1: float, lng1: float, lat2: float, lng2: float) -> int:
     return int(2 * 6_371_000 * math.asin(math.sqrt(a)))
 
 
-def district_center(district: str) -> tuple[float, float]:
-    """위치를 못 받았을 때 기준점: 구청 좌표 (lat, lng)"""
-    docs = _search(f"{district}청", size=1)
+def area_center(area: str) -> tuple[float, float]:
+    """위치를 못 받았을 때 기준점: 시군구청(세종 · 제주는 시청 · 도청) 좌표 (lat, lng)"""
+    docs = _search(f"{area}청", size=1)
     if not docs:
-        return 37.5665, 126.9780          # 서울시청
+        return 37.5665, 126.9780          # 못 찾으면 서울시청
     return float(docs[0]["y"]), float(docs[0]["x"])
 
 
-def nearest(kind: str, district: str, lat: float, lng: float) -> dict | None:
+def nearest(kind: str, area: str, lat: float, lng: float) -> dict | None:
     """그 종류에서 카테고리가 맞는 가장 가까운 곳 (본 건물 이름을 먼저)"""
     query, cats, suffixes = SEARCH[kind]
-    found = (_search(query.format(district=district), size=15) if kind in OWN_DISTRICT
-             else _search(query.format(district=district), lng, lat, size=15))
+    found = (_search(query.format(area=area), size=15) if kind in OWN_DISTRICT
+             else _search(query.format(area=area), lng, lat, size=15))
     docs = [dict(d) for d in found if any(c in d.get("category_name", "").split(" > ")[-1] for c in cats)]
     for d in docs:                    # 저장해 둔 검색 결과는 건드리지 않고 복사본에 이번 위치 기준 거리
         if kind in OWN_DISTRICT or not d.get("distance"):
@@ -90,13 +91,13 @@ def nearest(kind: str, district: str, lat: float, lng: float) -> dict | None:
             "lat": float(d["y"]), "lng": float(d["x"])}
 
 
-def map_get(items: list[dict], district: str, lat: float | None, lng: float | None) -> dict:
+def map_get(items: list[dict], area: str, lat: float | None, lng: float | None) -> dict:
     """결과 items(판정 안 된 것 · 해당 안 됨 제외) → 지도에 놓을 곳.
     {center, mine, places: [{kind, label, ...곳, services}], online: [...], unknown: [...], missing_kinds}"""
     labels = {k: v["label"] for k, v in ai.rules()["places"]["values"].items()}
     mine = lat is not None and lng is not None
     if not mine:
-        lat, lng = district_center(district)
+        lat, lng = area_center(area)
     by_kind: dict[str, list] = {}
     online, unknown = [], []
     for i in items:
@@ -108,7 +109,7 @@ def map_get(items: list[dict], district: str, lat: float | None, lng: float | No
             (online if "online" in (i.get("places") or []) else unknown).append(brief)
     places, missing = [], []
     for k, services in sorted(by_kind.items(), key=lambda kv: -len(kv[1])):
-        p = nearest(k, district, lat, lng)
+        p = nearest(k, area, lat, lng)
         if p is None:
             missing.append(labels[k])
             continue

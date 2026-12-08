@@ -47,7 +47,7 @@
       if (i === 0) show(p);
     });
     if (d.places.length) map.setBounds(bounds, 60, 30, 60, 30); else map.setCenter(c);
-    $("mapmsg").textContent = d.mine ? "내 위치 기준으로 가까운 곳이에요." : "위치를 못 받아 구청 기준으로 보여 줘요. ◎ 내 위치를 눌러 주세요.";
+    $("mapmsg").textContent = d.mine ? "내 위치 기준으로 가까운 곳이에요." : "위치를 못 받아 시·군·구청 기준으로 보여 줘요. ◎ 내 위치를 눌러 주세요.";
     var ex = "";
     if (d.online.length) ex += '<details><summary>온라인으로만 신청 · ' + d.online.length + '</summary>' + svcList(d.online) + '</details>';
     if (d.unknown.length) ex += '<details><summary>신청할 곳이 안 적힌 것 · ' + d.unknown.length + '</summary>' + svcList(d.unknown) + '</details>';

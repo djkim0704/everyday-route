@@ -17,7 +17,7 @@ import os
 import time
 import uuid
 
-from api.app import ai, cache, judge, options, search, store
+from api.app import ai, cache, judge, options, regions, search, store
 
 FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))   # 첫 결과를 빨리 띄우려고 첫 묶음만 작게
 EXTRACT_CHUNK = int(os.environ.get("EXTRACT_CHUNK", "5"))
@@ -143,7 +143,7 @@ class Job:
         return [p["label"] for p in groups["self"] + groups["child"] + groups["parent"]]
 
     def view(self) -> dict:
-        """지금까지 판정한 결과. items 는 '해당'만 (서울시·자치구 먼저), counts 는 판정마다 개수,
+        """지금까지 판정한 결과. items 는 '해당'만 (시도 · 시군구 것 먼저), counts 는 판정마다 개수,
         depends 는 모르는 조건 종류별 개수(결과 화면 탭), other_target 은 고르지 않은 받는 사람 대상 개수.
         item 의 depends: 모르는 조건 종류 · income_fits: 들 수 있는 소득 구간 (소득 필터용)"""
         items, counts, other = [], {k: 0 for k in VERDICTS}, 0
@@ -167,7 +167,7 @@ class Job:
         return {
             "status": self.status,
             "error": f"조건 뽑기에 실패했어요: {self.errors[0]}" if self.status == "failed" else None,
-            "people": self.people(), "other_target": other,
+            "region": regions.get(self.profile["region"])["name"], "people": self.people(), "other_target": other,
             "searched": len(self.rows), "judged": len(self.verdicts), "counts": counts, "items": items,
             "depends": {k: n for k, n in depends.items() if n}, "depend_labels": judge.DEPENDS,
             "cache_hits": self.cache_hits, "llm_calls": len(self.chunks), "done_calls": self.done_calls,

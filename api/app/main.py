@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import detail, jobs, options, places
+from api.app import detail, jobs, options, places, regions
 
 
 app = FastAPI(title="지원금 찾기 api")
@@ -62,7 +62,7 @@ class Parent(BaseModel):
 
 class Profile(BaseModel):
     """화면에서 보내는 내 상황 (입력 트리: 사는 곳 → 받는 사람 → 고른 사람마다 → 우리 집). 자세한 건 options.py"""
-    district: Literal["광진구", "송파구", "강동구"]
+    region: str = Field(min_length=7, max_length=7)   # 시군구 코드 (세종 · 제주는 시도 코드), regions.py
     targets: list[Literal["self", "child", "parent"]] = Field(min_length=1)
     me: Me | None = None
     children: list[Child] = Field(default=[], max_length=8)
@@ -107,10 +107,10 @@ def result_job(job_id: str):
 
 @app.get("/results/jobs/{job_id}/map")
 def result_map(job_id: str, lat: float | None = None, lng: float | None = None):
-    """지도: 내 위치(lat · lng, 없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩"""
+    """지도: 내 위치(lat · lng, 없으면 시군구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩"""
     job = _job(job_id)
     try:
-        return places.map_get(job.view()["items"], job.profile["district"], lat, lng)
+        return places.map_get(job.view()["items"], regions.get(job.profile["region"])["name"], lat, lng)
     except places.NoKey as e:
         return _error(503, str(e))
     except Exception:  # noqa: BLE001 — 카카오 검색 오류

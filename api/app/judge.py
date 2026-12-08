@@ -11,7 +11,7 @@
 judge(ctx, lines) → {"verdict", "reason", "perks": [우대 줄 글], "depends": [종류], "income_max": 소득 상한 | None}
 ctx = context(profile, 사람)
 """
-from api.app import options
+from api.app import options, regions
 
 YES, NO, UNKNOWN = "yes", "no", "unknown"
 INF = float("inf")
@@ -44,7 +44,6 @@ HOUSING = {"housing.no_house": ({"own": NO, "etc": UNKNOWN}, YES),   # 부모님
            "housing.rent": ({"monthly": YES, "jeonse": YES, "own": NO}, UNKNOWN)}
 ASSISTANCE = {"assistance.basic", "assistance.near"}     # 수급 · 차상위: 묻지 않음 → 모름
 NO_ASSISTANCE_INCOME = {"JA0203", "JA0204", "JA0205"}   # 이 소득 구간이면 수급 · 차상위는 no
-REGION_YES_WORDS = ("서울",)   # area 에 사용자 구나 이 말이 있으면 yes, 다른 지명이면 no, '32개 시·군'처럼 수만 있으면 unknown
 
 WORDS = {"youth": "청년", "senior": "어르신", "child": "아동", "disabled": "장애", "single": "1인가구",
          "single_parent": "한부모", "many_kids": "다자녀", "multicultural": "다문화", "pregnant": "임신",
@@ -106,7 +105,7 @@ def candidates(profile: dict, for_: str) -> list[dict]:
 def context(profile: dict, person: dict) -> dict:
     """판정에 쓰는 값: 받는 사람(target) · 신청하는 나(applicant) · 우리 집 코드(house) · 구 · 소득 · 사는 집"""
     me = options.people(profile)["self"]
-    return {"district": profile["district"], "income": profile.get("income"), "housing": profile.get("housing"),
+    return {"region": regions.get(profile["region"]), "income": profile.get("income"), "housing": profile.get("housing"),
             "house": options.house_codes(profile), "target": person, "applicant": me[0] if me else NOBODY}
 
 
@@ -123,10 +122,10 @@ def check(c: dict, me: dict) -> str:
     if t == "income":
         return _range_state(INCOME_RANGE[me["income"]], cond_max=c["max"]) if me.get("income") else UNKNOWN
     if t == "region":
-        if v == "facility_near":            # 발전소 · 공항 등 시설 주변 지역: 서울 세 구에는 없음
-            return NO
-        area = c.get("area", "")
-        if me["district"] in area or any(w in area for w in REGION_YES_WORDS):
+        if v == "facility_near":            # 발전소 · 공항 등 시설 주변 지역: 동네까지는 모름
+            return UNKNOWN
+        area = c.get("area", "")             # 내 지역 이름(시도 · 줄인 이름 · 옛 이름 · 시군구)이 있으면 yes,
+        if any(w in area for w in me["region"]["words"]):   # 다른 지명이면 no, '32개 시·군'처럼 수만 있으면 모름
             return YES
         return UNKNOWN if area[:1].isdigit() else NO
     if key in HOUSE_CODES:

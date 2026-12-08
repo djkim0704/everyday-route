@@ -1,6 +1,6 @@
 # 지원금 찾기
 
-내 상황을 넣으면 정부·서울시·자치구(광진·송파·강동) 공공서비스 중 받을 수 있는 것을 골라 준다.
+사는 곳(시도 · 시군구)과 내 상황을 넣으면 정부 · 시도 · 시군구 공공서비스 중 받을 수 있는 것을 골라 준다.
 
 ## 구조 (ui → api)
 ```
@@ -9,16 +9,17 @@ api/                FastAPI (8001)
     main.py           주소만 (받고 → options · jobs · detail · places 부르고 → 돌려주기)
     options.py        입력 트리(필수: 사는 곳 · 받는 사람 하나(나·자녀·부모님) · 나이 / 선택: 나머지, 안 채우면 모름), 상황 검사,
                       상황 → 받는 사람별 정보 · 우리 집 코드(1인가구 · 한부모 · 다자녀 · 무주택은 계산)
-    search.py         1차 거르기: 지역 · 사용자구분 · 지원조건 코드 (나이 코드는 고른 사람 중 한 명이라도 맞으면 통과, AI 없음)
+    regions.py        지역 표(regions.json, 시도 16 · 시군구 227 · 시도 교육청의 정부24 소관기관코드): 드롭다운 · 지역 코드 → 이름 · 기관 코드
+    search.py         1차 거르기: 지역(소관기관코드) · 사용자구분 · 지원조건 코드 (나이 코드는 고른 사람 중 한 명이라도 맞으면 통과, AI 없음)
     jobs.py           판정 작업: 저장된 조건 찾기 → 없는 것만 LLM 뽑기 → judge 로 판정, 작업 보관 (메모리, 같은 상황은 1시간 재사용)
     ai.py             LLM 조건 뽑기: extract.json 읽기 → 프롬프트 → claude -p (Haiku) → 결과 다듬기(normalize)
     judge.py          뽑은 조건 JSON 을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 해당 안 됨 (모름은 거르지 않고 depends 로 남겨 결과 탭으로)
     cache.py          LLM 이 뽑은 조건 저장소 (메모리, 키 = 뽑기 버전 + 지원대상 + 선정기준 해시). 나중에 Redis 로 시험
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
-    places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
+    places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 시군구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
     store.py          서비스 데이터(메모리). 지금은 비어 있음 — 다음 단계에서 고른 지역을 API 로 받아 채움
     rules/extract.json LLM 에게 주는 뽑기 기준 (조건 종류 · 값 · 뽑기 규칙 · 신청할 곳 종류)
-  scripts/          사람이 직접 돌리는 명령: bench(판정 시간·비용 재기)
+  scripts/          사람이 직접 돌리는 명령: bench(판정 시간·비용 재기) · build_regions(지역 표 다시 만들기, 시도 · 시군구가 바뀌었을 때)
   tests/            테스트 (AI 안 부름, 데이터 없이)
 ui/                 Django (8000), DB 없음
   manage.py
@@ -34,10 +35,10 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 ## 주소
 | 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
 |---|---|---|
-| `/` 입력 (트리) | `GET /options` | 고를 수 있는 구 · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
+| `/` 입력 (트리) | `GET /options` | 고를 수 있는 지역(시도 → 시군구) · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
 | `/results` 결과 (목록 \| 지도 탭 `?view=map`, 모르는 정보별 탭 `?only=`, 소득 구간 필터 `?inc=`) | `POST /results` | 조건으로 거른 뒤 저장된 조건으로 바로 판정하고, 저장 안 된 서비스만 LLM 뽑기를 시작해 `job_id`·지금 상태 (같은 상황이면 1시간 동안 같은 작업) |
 | `/results/part?job=` 결과 본문 (판단 중 1초마다) | `GET /results/jobs/{job_id}` | 지금까지 판단한 결과 · 진행(`status` running\|done\|failed, `judged`/`searched`, `done_calls`/`llm_calls`) · 측정(`first_seconds`, `seconds`, `cost_usd`, `tokens_in`·`tokens_out`) |
-| `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
+| `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 시군구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 뽑은 조건(저장됨 · LLM, 글 해시) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
 
@@ -63,7 +64,8 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | 표 | 출처 |
 |---|---|
 | 서비스 · 지원조건 · 상세 | 행정안전부 공공서비스(혜택) 정보 API (gov24: serviceList · supportConditions · serviceDetail) |
-| 지도의 신청할 곳 (주민센터 · 구청 · 보건소 …) | 카카오 로컬 키워드 검색 (결과가 올 때 실시간, 저장 안 함) |
+| 지역 표 (시도 · 시군구 · 교육청 코드) | 같은 API serviceList 의 소관기관코드 (`api/scripts/build_regions.py` 로 만들어 `api/app/regions.json` 에 둠) |
+| 지도의 신청할 곳 (주민센터 · 시군구청 · 보건소 …) | 카카오 로컬 키워드 검색 (결과가 올 때 실시간, 저장 안 함) |
 
 ## 실행
 ```

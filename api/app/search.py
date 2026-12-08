@@ -3,11 +3,10 @@
 
 서비스 dict 는 공공서비스 API 원본 그대로(한글 키)다.
 """
+from api.app import regions
 from api.app.options import INCOME_LABELS, house_codes, people
 
-SEOUL_GU = ["종로구", "중구", "용산구", "성동구", "광진구", "동대문구", "중랑구", "성북구", "강북구",
-            "도봉구", "노원구", "은평구", "서대문구", "마포구", "양천구", "강서구", "구로구", "금천구",
-            "영등포구", "동작구", "관악구", "서초구", "강남구", "송파구", "강동구"]
+NATIONAL = ("중앙행정기관", "공공기관")   # 어느 지역이든 받는 서비스
 
 # 그룹 안에 Y가 하나라도 있으면, 사용자 코드와 겹치거나 '해당사항없음'이 Y거나 모르는 코드가 있어야 통과한다.
 GROUP_TARGET = ["JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316",
@@ -21,19 +20,10 @@ GROUP_BIZ = ["JA1101", "JA1102", "JA1103", "JA1201", "JA1202", "JA1299",
              "JA2101", "JA2102", "JA2103", "JA2201", "JA2202", "JA2203", "JA2299"]
 
 
-def _region_ok(s, district):
-    """지역으로 거른다: 중앙부처·전국 공공기관, 서울시, 내 구, 다른 구 것이 아닌 서울 산하 기관만 통과"""
-    name = s.get("소관기관명") or ""
-    kind = s.get("소관기관유형")
-    if kind in ("중앙행정기관", "공공기관"):
-        return True
-    if name == "서울특별시" or name == f"서울특별시 {district}":
-        return True
-    if kind in ("지방공기업", "지방출자_출연기관", "교육청") and name.startswith("서울"):
-        # 다른 구의 산하 기관(예: 서울특별시노원구시설관리공단)은 뺀다
-        other = [g for g in SEOUL_GU if g in name and g != district]
-        return not other
-    return False
+def _region_ok(s, region):
+    """지역으로 거른다: 중앙부처 · 전국 공공기관, 그리고 소관기관코드가 내 지역(시군구 · 시도 · 시도 교육청)인 것.
+    산하 기관(지방공기업 · 출연기관)은 자기가 속한 시군구 · 시도의 코드를 쓰므로 같이 걸린다"""
+    return s.get("소관기관유형") in NATIONAL or s.get("소관기관코드") in region["orgs"]
 
 
 def _user_type_ok(s):
@@ -81,22 +71,23 @@ def _cond_ok(c, me, persons, codes, known):
 
 
 def is_local(s):
-    """서울시·자치구와 그 산하 기관(전국 단위 공공기관·중앙부처 제외)"""
-    return s.get("소관기관유형") not in ("중앙행정기관", "공공기관")
+    """시도 · 시군구와 그 산하 기관 (중앙부처 · 전국 공공기관이 아닌 것)"""
+    return s.get("소관기관유형") not in NATIONAL
 
 
 def run(me: dict, services: list[dict], conds: dict) -> list[dict]:
-    """조건에 맞는 서비스만 (me = profile), 서울시 · 자치구 것 먼저 그다음 조회수 순"""
+    """조건에 맞는 서비스만 (me = profile), 시도 · 시군구 것 먼저 그다음 조회수 순"""
     persons = [p for group in people(me).values() for p in group]
     house = house_codes(me)
     codes = house["yes"].union(*(p["codes"] for p in persons))
     known = house["known"].union(*(p["known"] for p in persons))
+    region = regions.get(me["region"])
     out = []
     for s in services:
         c = conds.get(s["서비스ID"])
-        if c and _region_ok(s, me["district"]) and _user_type_ok(s) and _cond_ok(c, me, persons, codes, known):
+        if c and _region_ok(s, region) and _user_type_ok(s) and _cond_ok(c, me, persons, codes, known):
             out.append(s)
-    # 서울시·자치구 서비스를 먼저, 그다음 조회수 순
+    # 시도 · 시군구 서비스를 먼저, 그다음 조회수 순
     out.sort(key=lambda s: (not is_local(s), -(s.get("조회수") or 0)))
     return out
 

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app import ai, judge as J  # noqa: E402
 
 # 광진구 27세 남 · 구직 중 · 혼자 삶 (1인가구는 배우자 없음 + 자녀 없음으로 계산)
-PROFILE = {"district": "광진구", "targets": ["self"], "me": {"age": 27, "sex": "M", "work": "jobseeker", "codes": []},
+PROFILE = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "work": "jobseeker", "codes": []},
            "spouse": False, "kids": "none", "income": None, "codes": []}
 
 
@@ -95,12 +95,14 @@ class JudgeTest(unittest.TestCase):
     def test_region(self):
         self.assertEqual(self.v(line("광진구에 거주하는 주민", {"type": "region", "area": "광진구"}))["verdict"], "해당")
         self.assertEqual(self.v(line("강릉시에 거주하는 주민", {"type": "region", "area": "강릉시"}))["verdict"], "해당 안 됨")
+        self.assertEqual(self.v(line("서울시 거주자", {"type": "region", "area": "서울시"}))["verdict"], "해당")
+        self.assertEqual(self.v(line("발전소 주변지역", {"type": "region", "value": "facility_near"}))["depends"], ["other"])
 
 
 class PeopleTest(unittest.TestCase):
     """받는 사람: 자녀 · 부모님 나이는 그 사람과, 신청인(who applicant) 조건은 나와, 가구 조건은 우리 집과 비교"""
     # 화면은 받는 사람을 하나만 보내지만(options.check), judge 는 사람마다 따로 보므로 여기서는 한 번에 셋을 넣어 본다
-    FAMILY = {"district": "광진구", "targets": ["self", "child", "parent"],
+    FAMILY = {"region": "3040000", "targets": ["self", "child", "parent"],
               "me": {"age": 34, "sex": "F", "work": "worker", "codes": ["JA0328"]},
               "children": [{"age": 4}, {"age": 9, "disabled": True}], "parents": [{"age": 72, "together": True}],
               "spouse": False, "income": "JA0202", "codes": []}

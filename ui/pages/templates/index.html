@@ -8,10 +8,17 @@
 <form action="{% url 'results' %}" method="post">{% csrf_token %}
   {# ── 필수: 사는 곳 · 받는 사람 · 그 사람 나이 ── #}
   <div class="part-title">필수 입력</div>
-  <div class="label">사는 곳 (서울)</div>
-  <select name="district" required>
-    {% for d in opts.districts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
-  </select>
+  <div class="label">사는 곳</div>
+  <div class="row">
+    <select id="sido" required>
+      <option value="">시 · 도</option>
+      {% for s in opts.regions %}<option value="{{ s.code }}">{{ s.name }}</option>{% endfor %}
+    </select>
+    <select name="region" id="region" required disabled>
+      <option value="">시 · 군 · 구</option>
+    </select>
+  </div>
+  {{ opts.regions|json_script:"regions-data" }}
 
   <div class="label">누구를 위한 지원금인가요? <span class="label-sub">하나만 골라요</span></div>
   <div class="chips">
@@ -179,8 +186,24 @@
   }
 
   // 빠진 칸이 있으면 무엇이 빠졌는지 아래에 적고 그 칸으로 옮긴다 (브라우저 안내만으로는 칩이 잘 안 보임)
-  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요"};
+  var NEED = {targets: "누구를 위한 지원금인지 골라 주세요", me_age: "내 나이를 넣어 주세요", region: "시 · 군 · 구를 골라 주세요"};
+
+  // 사는 곳: 시도를 고르면 그 시군구로 채운다. 시군구가 없는 시도(세종 · 제주)는 시도 전체 하나
+  var REGIONS = JSON.parse(document.getElementById("regions-data").textContent);
+  var sido = document.getElementById("sido"), region = document.getElementById("region");
+  function fillRegion(keep) {
+    var s = REGIONS.find(function (x) { return x.code === sido.value; });
+    region.innerHTML = '<option value="">시 · 군 · 구</option>';
+    region.disabled = !s;
+    if (!s) return;
+    var list = s.sigungu.length ? s.sigungu : [{code: s.code, name: s.name + " 전체"}];
+    list.forEach(function (g) { region.add(new Option(g.name, g.code)); });
+    region.value = list.length === 1 ? list[0].code : (keep || "");
+  }
+  sido.addEventListener("change", function () { fillRegion(); });
   function missing() {
+    if (!sido.value) return sido;
+    if (!region.value) return region;
     if (!form.querySelector("[name=targets]:checked")) return form.querySelector("[name=targets]");
     return form.querySelector(":invalid:not(fieldset)");
   }
@@ -191,7 +214,7 @@
     if (!bad) return;
     e.preventDefault();
     var key = bad.name.replace(/^(child|parent)_\d+_/, "$1_");
-    box.textContent = NEED[bad.name] || (key === "child_age" ? "자녀 나이를 골라 주세요" : key === "parent_age" ? "부모님 나이를 넣어 주세요" : "빠진 칸을 채워 주세요");
+    box.textContent = bad === sido ? "시 · 도를 골라 주세요" : NEED[bad.name] || (key === "child_age" ? "자녀 나이를 골라 주세요" : key === "parent_age" ? "부모님 나이를 넣어 주세요" : "빠진 칸을 채워 주세요");
     var spot = bad.closest(".chips") || bad;
     spot.classList.add("need");
     spot.scrollIntoView({behavior: "smooth", block: "center"});
@@ -218,6 +241,7 @@
   // 뒤로 가기로 돌아왔을 때 다시 누를 수 있게
   window.addEventListener("pageshow", function () {
     delete form.dataset.sent;
+    fillRegion(region.value);   // 뒤로 가기: 브라우저가 기억한 시도에 맞춰 시군구 목록을 다시 채움
     update();
     document.getElementById("loading").hidden = true;
   });

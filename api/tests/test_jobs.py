@@ -9,14 +9,14 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app import ai, cache, jobs, options, store  # noqa: E402
 
-PROFILE = {"district": "광진구", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []},
+PROFILE = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []},
            "spouse": False, "kids": "none", "income": None, "codes": []}
 YOUTH = [{"text": "만 19~39세", "mode": "any", "preferential": False, "open": False,
           "conds": [{"type": "age", "min": 19, "max": 39}]}]
 
 
 def _service(i, target=None):
-    return {"서비스ID": f"S{i:03d}", "서비스명": f"서비스 {i}", "소관기관명": "서울특별시 광진구", "소관기관유형": "시군구",
+    return {"서비스ID": f"S{i:03d}", "서비스명": f"서비스 {i}", "소관기관명": "서울특별시 광진구", "소관기관유형": "시군구", "소관기관코드": "3040000",
             "사용자구분": "개인", "조회수": 100 - i, "지원대상": target or f"글 {i}", "선정기준": "", "지원내용": ""}
 
 

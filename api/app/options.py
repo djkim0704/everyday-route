@@ -4,17 +4,18 @@
 필수: 사는 곳 · 받는 사람 · 그 사람 나이. 나머지는 선택이고, 답하지 않은 것은 '모름'이다.
 모름은 거르지 않는다 (1차 거르기 · 판정 모두 통과, 결과에서 그 정보별 탭으로 나뉨). 그래서 코드마다
 '있음(yes)'과 '아는지(known)'를 같이 들고 다닌다: known 에 없는 코드는 모름.
-profile: {district, targets[하나], me{age, sex, work, codes} | None, children[{age | None(태어날 아이), disabled}],
+profile: {region(지역 코드, regions.py), targets[하나], me{age, sex, work, codes} | None, children[{age | None(태어날 아이), disabled}],
           parents[{age, together, disabled}], spouse(bool | None), kids(none|one|many | None, 자녀를 안 골랐을 때),
           pregnancy(키 | None), income(JA02xx | None), housing(키 | None), codes[우리 집 해당 코드]}
 """
 
 
+from api.app import regions
+
+
 class BadProfile(ValueError):
     """화면에서 보낸 값이 목록에 없거나 고른 사람의 정보가 빠짐 → 400"""
 
-
-DISTRICTS = ["광진구", "송파구", "강동구"]
 
 TARGETS = {"self": "나", "child": "자녀", "parent": "부모님"}
 WORK = {"student": "학생", "jobseeker": "구직 중", "worker": "직장", "biz": "자영업", "none": "일 안 함"}
@@ -38,6 +39,8 @@ ORDINAL = ["첫째", "둘째", "셋째", "넷째", "다섯째"]
 
 def check(profile: dict) -> None:
     """고른 값이 목록에 있는지, 고른 받는 사람의 정보가 있는지 본다. 아니면 BadProfile"""
+    if not regions.get(profile.get("region") or ""):
+        raise BadProfile("사는 곳(시도 · 시군구)을 골라 주세요")
     targets = profile.get("targets") or []
     if len(targets) != 1 or targets[0] not in TARGETS:
         raise BadProfile("누구를 위한 지원금인지 하나만 골라 주세요")
@@ -140,5 +143,5 @@ def people(profile: dict) -> dict[str, list[dict]]:
 
 def filter_list() -> dict:
     """입력 화면에서 고를 수 있는 것 (트리 순서대로)"""
-    return {"districts": DISTRICTS, "targets": TARGETS, "work": WORK, "self_codes": SELF_CODES, "kids": KIDS,
+    return {"regions": regions.tree(), "targets": TARGETS, "work": WORK, "self_codes": SELF_CODES, "kids": KIDS,
             "pregnancy": PREGNANCY, "house_codes": HOUSE_CODES, "income": INCOME_LABELS, "housing": HOUSING}

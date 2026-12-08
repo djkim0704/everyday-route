@@ -32,9 +32,9 @@ def index(request):
 
 
 def _profile(request):
-    """세션에 저장한 상황. 없거나 예전 모양(받는 사람 targets 가 없음)이면 None"""
+    """세션에 저장한 상황. 없거나 예전 모양(지역 코드 region · 받는 사람 targets 가 없음)이면 None"""
     p = request.session.get("profile")
-    if not p or not p.get("district") or not p.get("targets"):
+    if not p or not p.get("region") or not p.get("targets"):
         return None
     return p
 
@@ -71,7 +71,7 @@ def _from_form(q) -> dict:
         me = {"age": _int(q.get("me_age")), "sex": q.get("me_sex") or None, "work": q.get("me_work") or None,
               "codes": q.getlist("me_codes")}
     spouse = {"yes": True, "no": False}.get(q.get("spouse"))
-    return {"district": q.get("district"), "targets": targets, "me": me,
+    return {"region": q.get("region"), "targets": targets, "me": me,
             "children": _rows(q, "child", 8) if "child" in targets else [],
             "parents": _rows(q, "parent", 4) if "parent" in targets else [],
             "spouse": spouse, "kids": q.get("kids") or None, "pregnancy": q.get("pregnancy") or None,
@@ -79,8 +79,8 @@ def _from_form(q) -> dict:
 
 
 def _tags(data, profile, filters):
-    """입력한 상황을 짧은 태그로: 구 · 받는 사람 · 배우자 · 소득 · 집 · 해당 항목"""
-    tags = [profile["district"]] + data.get("people", [])
+    """입력한 상황을 짧은 태그로: 지역 · 받는 사람 · 배우자 · 소득 · 집 · 해당 항목"""
+    tags = [data.get("region", "")] + data.get("people", [])
     if profile.get("spouse") is not None:
         tags.append("배우자 있음" if profile["spouse"] else "배우자 없음")
     if not filters:

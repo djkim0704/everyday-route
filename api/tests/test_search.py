@@ -5,26 +5,50 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from api.app import options, search  # noqa: E402
+from api.app import options, regions, search  # noqa: E402
 from api.app.main import Profile  # noqa: E402
 
-ME = {"district": "광진구", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []}, "spouse": False, "kids": "none"}
+ME = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []}, "spouse": False, "kids": "none"}
 
 
-def _service(i, org="서울특별시 광진구", kind="시군구"):
-    return {"서비스ID": f"S{i:03d}", "서비스명": f"서비스 {i}", "소관기관명": org, "소관기관유형": kind,
+def _service(i, org="서울특별시 광진구", kind="시군구", code="3040000"):
+    return {"서비스ID": f"S{i:03d}", "서비스명": f"서비스 {i}", "소관기관명": org, "소관기관유형": kind, "소관기관코드": code,
             "사용자구분": "개인", "조회수": 100 - i}
 
 
-class RegionTest(unittest.TestCase):
-    def test_other_district_agency_excluded(self):
-        s = _service(1, org="서울특별시노원구시설관리공단", kind="지방공기업")
-        self.assertFalse(search._region_ok(s, "광진구"))
+GWANGJIN = regions.get("3040000")
 
-    def test_own_district_and_national(self):
-        self.assertTrue(search._region_ok(_service(1), "광진구"))
-        self.assertTrue(search._region_ok(_service(1, org="보건복지부", kind="중앙행정기관"), "광진구"))
-        self.assertFalse(search._region_ok(_service(1, org="서울특별시 송파구"), "광진구"))
+
+class RegionTest(unittest.TestCase):
+    """지역은 소관기관코드로: 내 시군구 · 시도 · 시도 교육청 코드와 중앙부처 · 전국 공공기관만"""
+    def test_other_district_agency_excluded(self):
+        s = _service(1, org="서울특별시노원구시설관리공단", kind="지방공기업", code="3100000")
+        self.assertFalse(search._region_ok(s, GWANGJIN))
+        own = _service(2, org="광진구시설관리공단", kind="지방공기업", code="3040000")
+        self.assertTrue(search._region_ok(own, GWANGJIN))
+
+    def test_own_district_sido_and_national(self):
+        self.assertTrue(search._region_ok(_service(1), GWANGJIN))
+        self.assertTrue(search._region_ok(_service(1, org="서울특별시", kind="광역시도", code="6110000"), GWANGJIN))
+        self.assertTrue(search._region_ok(_service(1, org="서울특별시교육청", kind="교육청", code="7010000"), GWANGJIN))
+        self.assertTrue(search._region_ok(_service(1, org="보건복지부", kind="중앙행정기관", code="1352000"), GWANGJIN))
+        self.assertFalse(search._region_ok(_service(1, org="서울특별시 송파구", code="3230000"), GWANGJIN))
+        self.assertFalse(search._region_ok(_service(1, org="부산광역시", kind="광역시도", code="6260000"), GWANGJIN))
+
+
+class RegionTableTest(unittest.TestCase):
+    def test_table(self):
+        sido = regions.tree()
+        self.assertEqual((len(sido), sum(len(s["sigungu"]) for s in sido)), (16, 227))
+        self.assertEqual((GWANGJIN["name"], GWANGJIN["orgs"]), ("서울특별시 광진구", ("3040000", "6110000", "7010000")))
+        self.assertIn("서울", GWANGJIN["words"])
+        sejong = regions.get("5690000")                      # 시군구가 없는 시도는 시도 코드로 고른다
+        self.assertEqual((sejong["name"], sejong["sigungu"]), ("세종특별자치시", None))
+        self.assertIsNone(regions.get("9999999"))
+
+    def test_short_names(self):
+        self.assertEqual([regions._short(n) for n in ("서울특별시", "경기도", "충청북도", "전북특별자치도", "전남광주통합특별시")],
+                         ["서울", "경기", "충북", "전북", "전남광주"])
 
 
 class RunTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 # 지원금 찾기
 
-내 상황 → 정부·서울시·자치구(광진·송파·강동) 공공서비스 중 받을 수 있는 것. 구조와 주소는 README.md.
+사는 곳(시도 · 시군구) · 내 상황 → 정부 · 시도 · 시군구 공공서비스 중 받을 수 있는 것. 지역은 정부24 소관기관코드(`api/app/regions.json`). 구조와 주소는 README.md.
 
 - api(FastAPI 8001): `api/app/main.py` 주소만. 고를 것·입력 검사 `options.py`, 1차 거르기 `search.py`, 판정 작업 `jobs.py`(메모리), 상세 `detail.py`
 - 판정 흐름: 거른 서비스마다 글 해시로 메모리 저장소(`cache.py`)를 찾고, 없는 것만 LLM(`ai.extract`, `claude -p` Haiku)이 `api/app/rules/extract.json` 기준대로 조건을 뽑아 저장 → 뽑은 조건 JSON 을 `judge.py` 코드가 판정 (기준 값도 judge.py 상수). LLM 은 판정하지 않는다. 판정을 프롬프트로 조정하지 않고 judge.py 를 고친다
@@ -16,8 +16,8 @@
 |---|---|
 | 프로젝트 최상위 | `api/` `ui/` `bench/` `docs/` 와 실행·설정 파일(README · CLAUDE.md · Dockerfile · compose · dev.sh · requirements)만. 기획 메모·시안 같은 지난 문서는 두지 않고 지운다 |
 | `api/` 최상위 | `__init__.py` 만 |
-| `api/app/` | 서버가 돌 때 불러오거나 읽는 것: 코드, `rules/`. 파일 하나 = 하는 일 하나. 한 가지 일을 두 파일로 쪼개지 않고, 한 곳에서만 쓰는 몇십 줄짜리 도우미는 쓰는 파일 안에 둔다 |
-| `api/scripts/` | 사람이 직접 돌리는 명령 (bench 등). 서버가 import 하지 않는다 |
+| `api/app/` | 서버가 돌 때 불러오거나 읽는 것: 코드, `rules/`, 지역 표 `regions.json`(build_regions 가 만듦). 파일 하나 = 하는 일 하나. 한 가지 일을 두 파일로 쪼개지 않고, 한 곳에서만 쓰는 몇십 줄짜리 도우미는 쓰는 파일 안에 둔다 |
+| `api/scripts/` | 사람이 직접 돌리는 명령 (bench · build_regions 등). 서버가 import 하지 않는다 |
 | `api/tests/` | 테스트 |
 | `ui/` 최상위 | `manage.py` 와 폴더만 |
 | `ui/config/` | Django 설정 |

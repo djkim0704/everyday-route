@@ -9,14 +9,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from api.app.main import app  # noqa: E402
 
 client = TestClient(app)
-ME = {"district": "광진구", "targets": ["self"], "me": {"age": 27}}
+ME = {"region": "3040000", "targets": ["self"], "me": {"age": 27}}
 
 
 class MainTest(unittest.TestCase):
     def test_options(self):
         r = client.get("/options")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("광진구", r.json()["districts"])
+        seoul = next(s for s in r.json()["regions"] if s["name"] == "서울특별시")
+        self.assertIn({"code": "3040000", "name": "광진구"}, seoul["sigungu"])
 
     def test_bad_input(self):
         r = client.post("/results", json={**ME, "codes": ["XX9999"]})
@@ -24,6 +25,8 @@ class MainTest(unittest.TestCase):
         r = client.post("/results", json={**ME, "me": {"age": 200}})
         self.assertEqual((r.status_code, list(r.json())), (400, ["error"]))
         r = client.post("/results", json={**ME, "targets": ["child"]})
+        self.assertEqual((r.status_code, list(r.json())), (400, ["error"]))
+        r = client.post("/results", json={**ME, "region": "9999999"})              # 표에 없는 지역
         self.assertEqual((r.status_code, list(r.json())), (400, ["error"]))
 
     def test_missing_job(self):
