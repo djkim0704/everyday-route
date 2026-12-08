@@ -10,7 +10,7 @@ LLM 은 조건만 뽑아 JSON 으로 돌려주고(기준 extract.json, 결과는
 - **extract.json 의 llm · conditions(종류 · fields · words)를 고치면** 뽑기 버전 해시가 바뀌어 다음 판정 때 다시 뽑는다 (시간 · 비용 듦, 바꾸기 전에 알릴 것)
 - `api/app/rules/extract.json`: LLM 에게 주는 뽑기 기준. 뽑기 규칙(llm.rules), 조건 종류별 fields · words, 신청할 곳 종류(places)
 - `api/app/judge.py`: 조건 → 충족/불충족/모름. 위쪽 상수: 구간(INCOME_RANGE 등), 해당 항목 코드(CODES), 고를 수 없는 집단(NOT_EXPRESSIBLE), 추가 질문 답(EXTRA), 최종 판정(OPEN_ONLY 등)
-- `api/app/extract.py`: LLM 결과 다듬기 (extract.json 에 없는 값은 버림)
+- `api/app/ai.py`: extract.json 으로 프롬프트를 만들어 뽑고, 결과를 다듬는다 (extract.json 에 없는 값은 버림)
 
 ## 순서
 1. 무엇을 고칠지 찾기: bench 결과의 빠뜨림 · 확인 필요 서비스를 저장된 조건(data/extract_cache.db)과 같이 본다.

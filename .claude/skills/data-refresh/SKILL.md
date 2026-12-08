@@ -10,8 +10,8 @@ description: 공공서비스·신청 장소 원본을 다시 받고 data/app.db 
 1. `.env` 에 `DATA_GO_KR_KEY` 가 있는지 확인한다 (값은 출력하지 않는다). 없으면 멈추고 사용자에게 받는다.
 2. 원본 받기 (표만 바꿨으면 1~2 단계는 건너뛴다):
    ```
-   uv run --no-project --with-requirements requirements.txt python api/scripts/fetch_all.py
-   uv run --no-project --with-requirements requirements.txt python api/scripts/fetch_places.py
+   uv run --no-project --with-requirements requirements.txt --env-file .env python api/scripts/fetch_all.py
+   uv run --no-project --with-requirements requirements.txt --env-file .env python api/scripts/fetch_places.py
    ```
 3. DB 만들기: `uv run --no-project --with-requirements requirements.txt python api/scripts/build_db.py`
    - migrations 를 번호 순서로 적용 → 원본으로 채우기 → 개수·좌표 확인 → 통과하면 교체. 실패하면 예전 app.db 가 그대로 남는다.

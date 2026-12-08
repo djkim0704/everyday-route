@@ -10,14 +10,12 @@ api/                FastAPI (8001)
     options.py        고를 수 있는 구 · 해당 항목 · 소득 구간 · 추가 질문, 화면에서 온 상황 검사
     search.py         1차 거르기: 지역 · 사용자구분 · 지원조건 코드 (AI 없음)
     jobs.py           판정 작업: 저장된 조건 찾기 → 없는 것만 LLM 뽑기 → judge 로 판정, 작업 보관 (메모리, 같은 상황은 1시간 재사용)
-    ai.py             claude -p (Haiku) 로 글 → 조건 뽑기
-    extract.py        뽑기 기준(extract.json) 읽기 · LLM 결과 다듬기(normalize)
+    ai.py             LLM 조건 뽑기: extract.json 읽기 → 프롬프트 → claude -p (Haiku) → 결과 다듬기(normalize)
     judge.py          뽑은 조건 JSON 을 코드로 판정: 조건마다 충족/불충족/모름 → 해당 · 아마 해당 · 확인 필요 · 해당 안 됨
     cache.py          LLM 이 뽑은 조건 저장소 data/extract_cache.db (키 = 뽑기 버전 + 지원대상 + 선정기준 해시)
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
     places.py         지도: 내 위치 근처 신청할 곳(주민센터 · 구청 · 보건소 …)을 카카오 로컬 검색으로 찾기
     store.py          data/app.db 읽기
-    env.py            설정 값 읽기 (환경변수 → .env)
     rules/extract.json LLM 에게 주는 뽑기 기준 (조건 종류 · 값 · 뽑기 규칙 · 신청할 곳 종류)
     migrations/       표 모양 SQL (001_services · 002_places · 003_details), build_db.py 가 번호 순서로 적용
   scripts/          사람이 직접 돌리는 명령: fetch_all(공공서비스 받기) · fetch_places(신청 장소 받기)
@@ -92,10 +90,11 @@ docker compose up --build
 
 ### Docker 없이 (맥, 토큰 없이 claude 로그인 그대로)
 ```
-uv run --no-project --with-requirements requirements.txt uvicorn api.app.main:app --port 8001 --reload
-cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt python manage.py runserver 8000
+./dev.sh up      # 아래 두 줄을 백그라운드로 (.env 를 --env-file 로 넣음)
+uv run --no-project --with-requirements requirements.txt --env-file .env uvicorn api.app.main:app --port 8001 --reload
+cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt --env-file ../.env python manage.py runserver 8000
 ```
 
-키 (.env): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(주변 기관 검색, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록). 저장소 위치 `EXTRACT_CACHE`. AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `EXTRACT_CHUNK`(5), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
+키 (.env, 실행할 때 환경변수로 들어감 · 코드는 os.environ 만 읽음): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(주변 기관 검색, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록). 저장소 위치 `EXTRACT_CACHE`. AI 설정: `LLM_MODEL`(기본 haiku), `LLM_EFFORT`(low), `JUDGE_FIRST_CHUNK`(5, 첫 결과를 빨리 띄우려고 첫 묶음만 작게), `EXTRACT_CHUNK`(5), `JUDGE_PARALLEL`(동시에 돌릴 claude -p 수, 12)
 
 결과 화면 위 점선 상자는 측정 바다: 판단 진행, 첫 결과까지 · 전체 시간, AI 호출 수, 비용, 토큰. 예시(송파구 33세 임신 중 380개): 첫 결과 7.2초, 전체 42.9초, 호출 20번, $0.07.

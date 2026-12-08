@@ -2,7 +2,7 @@
 
 1. 1차 거르기(search.run) 뒤 서비스마다 글 해시로 저장소(cache)를 찾는다 → 있으면 바로 판정
 2. 없는 것만(글이 같은 것은 하나로) 첫 묶음 FIRST_CHUNK 개, 나머지 EXTRACT_CHUNK 개씩 ai.extract 에 보내고
-   PARALLEL 개까지 앞 묶음부터 동시에 돌린다. 받은 조건은 다듬어(extract.normalize) 저장하고 판정한다
+   PARALLEL 개까지 앞 묶음부터 동시에 돌린다. 받은 조건은 다듬어(ai.normalize) 저장하고 판정한다
 3. 묶음 호출이 실패하거나 LLM 이 서비스를 빠뜨리면 작업은 failed (다시 묻거나 다른 방법으로 대신하지 않는다)
 
 같은 상황(profile)으로 1시간 안에 다시 오면 새로 판정하지 않고 같은 작업을 돌려준다 (failed 는 새로).
@@ -14,7 +14,7 @@ import os
 import time
 import uuid
 
-from api.app import ai, cache, extract, judge, options, search, store
+from api.app import ai, cache, judge, options, search, store
 
 FIRST_CHUNK = int(os.environ.get("JUDGE_FIRST_CHUNK", "5"))   # 첫 결과를 빨리 띄우려고 첫 묶음만 작게
 EXTRACT_CHUNK = int(os.environ.get("EXTRACT_CHUNK", "5"))
@@ -98,7 +98,7 @@ class Job:
             s = by_id.pop(r.get("id"), None)
             if s is None:
                 continue
-            data = {"lines": extract.normalize(r.get("lines")), "places": extract.normalize_places(r.get("places"))}
+            data = {"lines": ai.normalize(r.get("lines")), "places": ai.normalize_places(r.get("places"))}
             k = self.keys[s["서비스ID"]]
             cache.put(k, s["서비스ID"], self.version, data)
             for same in self.waiting[k]:

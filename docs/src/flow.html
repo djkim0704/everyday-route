@@ -17,7 +17,7 @@
 <div class="flow" style="margin-top:10px">
  <div class="box" style="flex:2;visibility:hidden"></div><div class="arr" style="visibility:hidden">→</div>
  <div class="box ai"><b>없으면: LLM 뽑기</b>claude -p Haiku · 5개씩 · 동시 12<br>판정은 안 하고 조건 · 신청할 곳만 JSON 으로<div class="m">기준: rules/extract.json · ai.extract</div></div><div class="arr">→</div>
- <div class="box"><b>다듬기 + 저장</b>JSON 에 없는 종류 · 값 · 필드 버림 → 저장 → 판정<div class="m">extract.normalize · cache.put</div></div><div class="arr">↗</div>
+ <div class="box"><b>다듬기 + 저장</b>JSON 에 없는 종류 · 값 · 필드 버림 → 저장 → 판정<div class="m">ai.normalize · cache.put</div></div><div class="arr">↗</div>
  <div class="box" style="visibility:hidden"></div>
 </div>
 <div class="flow" style="margin-top:10px">

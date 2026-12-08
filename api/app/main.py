@@ -65,7 +65,7 @@ class ResultsIn(Profile):
 
 
 @app.get("/options")
-def options():
+def options_get():
     """입력 화면에서 고를 수 있는 항목"""
     return options.filter_list()
 

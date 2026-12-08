@@ -12,7 +12,7 @@
 .tree b{color:#17191c}
 </style></head><body><div class="page">
 <h1>지원금 찾기 · 코드 구조</h1>
-<div class="sub">2026-12-08 · 파일은 "누가, 언제 쓰나"로 둔다 (CLAUDE.md 폴더 규칙) · 주소와 화면은 얇게, 일은 하는 일별 파일에</div>
+<div class="sub">2026-12-08 · 파일은 "누가, 언제 쓰나"로 둔다 (CLAUDE.md 폴더 규칙) · 파일 하나 = 하는 일 하나 · 주소와 화면은 얇게</div>
 
 <div class="cols" style="margin-top:26px">
 <div class="lane" style="margin-top:0"><h2>① 폴더</h2>
@@ -47,8 +47,7 @@
 </div>
 <div class="grp">판정에 쓰는 것 (jobs 가 부름)</div>
 <div class="files">
- <div class="f ai"><b>ai.py</b>claude -p Haiku 로 글 → 조건 JSON (판정은 안 함)</div>
- <div class="f"><b>extract.py</b>rules/extract.json 읽기 · LLM 결과 다듬기</div>
+ <div class="f ai" style="grid-column:span 2"><b>ai.py</b>LLM 조건 뽑기: rules/extract.json → 프롬프트 → claude -p Haiku → 결과 다듬기 (판정은 안 함)</div>
  <div class="f hot"><b>judge.py</b>뽑은 조건을 코드로 판정: 충족 · 불충족 · 모름</div>
  <div class="f"><b>cache.py</b>뽑은 조건 저장소 (글 해시 → JSON)</div>
 </div>
@@ -56,8 +55,7 @@
 <div class="files">
  <div class="f dim"><b>store.py</b>data/app.db 를 시작 때 메모리로</div>
  <div class="f dim"><b>places.py</b>지도: 카카오 로컬로 근처 신청할 곳</div>
- <div class="f dim"><b>env.py</b>설정 값 (환경변수 → .env)</div>
- <div class="f" style="visibility:hidden"></div>
+ <div class="f dim" style="grid-column:span 2"><b>.env</b>파일이 아니라 실행할 때 환경변수로 (dev.sh · uv --env-file · compose) · 코드는 os.environ 만</div>
 </div>
 </div></div>
 

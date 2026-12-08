@@ -1,6 +1,6 @@
 """공공서비스 API에서 전체 목록 · 지원조건 · 상세(구비서류 · 신청 사이트 · 법령 · 자치법규)를 받아 data/raw/ 에 저장한다.
 
-사용: python api/scripts/fetch_all.py   (프로젝트 폴더에서, DATA_GO_KR_KEY 는 환경변수나 .env)
+사용: python api/scripts/fetch_all.py   (프로젝트 폴더에서, DATA_GO_KR_KEY 는 환경변수 · uv run --env-file .env 로)
 """
 import json
 import os
@@ -14,14 +14,10 @@ RAW = ROOT / "data" / "raw"
 
 
 def load_key():
-    """공공데이터포털 키: 환경변수 DATA_GO_KR_KEY, 없으면 .env"""
+    """공공데이터포털 키: 환경변수 DATA_GO_KR_KEY"""
     key = os.environ.get("DATA_GO_KR_KEY")
-    if not key and (ROOT / ".env").exists():
-        for line in open(ROOT / ".env"):
-            if line.startswith("DATA_GO_KR_KEY="):
-                key = line.split("=", 1)[1].strip().strip("\"'")
     if not key:
-        raise SystemExit("DATA_GO_KR_KEY 가 없습니다 (.env 확인)")
+        raise SystemExit("DATA_GO_KR_KEY 가 없습니다 (.env 에 넣고 uv run --env-file .env 로 실행)")
     return key
 
 

@@ -4,7 +4,9 @@
 set -u
 cd "$(dirname "$0")"
 RUN=.run; mkdir -p "$RUN"
-UV="uv run --no-project --with-requirements requirements.txt"
+# .env(키 · 설정)는 여기서 한 번 환경변수로 넣는다. 코드는 os.environ 만 읽는다
+ENVF=""; [ -f .env ] && ENVF="--env-file $PWD/.env"
+UV="uv run --no-project --with-requirements requirements.txt $ENVF"
 
 pid_on() { lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null; }
 
@@ -19,7 +21,7 @@ up() {
     echo "api 띄움 (8001)"
   else echo "api 이미 켜져 있음 (8001)"; fi
   if [ -z "$(pid_on 8000)" ]; then
-    (cd ui && API_BASE=http://127.0.0.1:8001 nohup uv run --no-project --with-requirements ../requirements.txt \
+    (cd ui && API_BASE=http://127.0.0.1:8001 nohup uv run --no-project --with-requirements ../requirements.txt $ENVF \
       python manage.py runserver 8000 >"../$RUN/ui.log" 2>&1 &)
     echo "ui 띄움 (8000)"
   else echo "ui 이미 켜져 있음 (8000)"; fi

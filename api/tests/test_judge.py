@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from api.app import extract as E, judge as J  # noqa: E402
+from api.app import ai, judge as J  # noqa: E402
 
 ME = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404", "JA0327"], "extra": {}}
 
@@ -81,7 +81,7 @@ class JudgeTest(unittest.TestCase):
 
 class RulesFileTest(unittest.TestCase):
     def test_rules_json_valid(self):
-        r = json.loads(E.RULES_PATH.read_text(encoding="utf-8"))
+        r = json.loads(ai.RULES_PATH.read_text(encoding="utf-8"))
         self.assertTrue(r["conditions"] and r["places"]["values"] and r["llm"]["rules"])
 
 

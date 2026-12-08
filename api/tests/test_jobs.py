@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from api.app import ai, cache, extract, jobs, options, store  # noqa: E402
+from api.app import ai, cache, jobs, options, store  # noqa: E402
 
 PROFILE = {"district": "광진구", "age": 27, "sex": "M", "income": None, "codes": ["JA0404"]}
 YOUTH = [{"text": "만 19~39세", "mode": "any", "preferential": False, "open": False,
@@ -158,7 +158,7 @@ class SplitTest(unittest.TestCase):
 
 class NormalizeTest(unittest.TestCase):
     def test_drops_unknown(self):
-        lines = extract.normalize([{"text": "x", "mode": "all", "conds": [
+        lines = ai.normalize([{"text": "x", "mode": "all", "conds": [
             {"type": "age", "min": 19, "max": "39"},           # 문자열 숫자는 버림
             {"type": "nope", "value": "a"},
             {"type": "household", "value": "single"},
@@ -168,13 +168,13 @@ class NormalizeTest(unittest.TestCase):
             {"type": "age", "min": 19}, {"type": "household", "value": "single"}, {"type": "region", "area": "광진구"}]}])
 
     def test_normalize_places(self):
-        self.assertEqual(extract.normalize_places(["online", "nope", "online"]), ["online"])
-        self.assertEqual(extract.normalize_places([]), ["other"])
+        self.assertEqual(ai.normalize_places(["online", "nope", "online"]), ["online"])
+        self.assertEqual(ai.normalize_places([]), ["other"])
 
     def test_schema_matches_rules(self):
         schema = json.loads(ai._extract_schema())
         cond = schema["properties"]["services"]["items"]["properties"]["lines"]["items"]["properties"]["conds"]["items"]
-        fields = {f for c in extract.rules()["conditions"].values() for f in c["fields"]}
+        fields = {f for c in ai.rules()["conditions"].values() for f in c["fields"]}
         self.assertTrue(fields <= set(cond["properties"]))
 
 

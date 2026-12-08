@@ -5,11 +5,12 @@
 검색 결과는 메모리에 SEARCH_TTL 동안 둔다 (같은 동네 · 같은 종류는 다시 안 부름).
 """
 import math
+import os
 import time
 
 import httpx
 
-from api.app import env, extract
+from api.app import ai
 
 KAKAO_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
 RADIUS = 5000          # m, 카카오 최대 20000
@@ -40,7 +41,7 @@ class NoKey(RuntimeError):
 
 def _search(query: str, lng: float | None = None, lat: float | None = None, size: int = 5) -> list[dict]:
     """카카오 키워드 검색. 좌표를 주면 그 근처에서 가까운 순"""
-    key = env.get("KAKAO_REST_KEY")
+    key = os.environ.get("KAKAO_REST_KEY")
     if not key:
         raise NoKey("KAKAO_REST_KEY 가 없어요 (.env 확인)")
     ck = (query, round(lng, 3) if lng else None, round(lat, 3) if lat else None, size)
@@ -92,7 +93,7 @@ def nearest(kind: str, district: str, lat: float, lng: float) -> dict | None:
 def map_get(items: list[dict], district: str, lat: float | None, lng: float | None) -> dict:
     """결과 items(판정 안 된 것 · 해당 안 됨 제외) → 지도에 놓을 곳.
     {center, mine, places: [{kind, label, ...곳, services}], online: [...], unknown: [...], missing_kinds}"""
-    labels = {k: v["label"] for k, v in extract.rules()["places"]["values"].items()}
+    labels = {k: v["label"] for k, v in ai.rules()["places"]["values"].items()}
     mine = lat is not None and lng is not None
     if not mine:
         lat, lng = district_center(district)

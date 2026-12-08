@@ -16,6 +16,7 @@ services:
     command: python manage.py runserver 0.0.0.0:8000
     ports: ["8000:8000"]
     volumes: [".:/app"]
+    env_file: [.env]          # KAKAO_JS_KEY
     environment:
       API_BASE: http://api:8001
     depends_on:
