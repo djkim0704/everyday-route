@@ -127,6 +127,13 @@ class PeopleJobTest(Base):
         v = self.job().view()                                                 # 나만 고름 → 자녀 대상은 안 보임
         self.assertEqual((len(v["items"]), v["other_target"]), (5, 1))
 
+    def test_several_recipients_judge_each_chosen_person(self):
+        self.table(row("S000", who="나, 부모님", lo=65))
+        parent_only = {**PROFILE, "targets": ["parent"], "me": None, "parents": [{"age": 78}]}
+        v = self.job(parent_only).verdicts["S000"]                            # 나는 안 골랐어도 부모님으로 판정
+        self.assertEqual((v["verdict"], v["person"]), ("해당", "부모님 · 만 78세"))
+        self.assertEqual(self.job().verdicts["S000"]["verdict"], "해당 안 됨")              # 나만 27세
+
     def test_household_service_goes_to_me(self):
         self.table(row("S000", who="가구"))
         self.assertEqual(self.job().verdicts["S000"]["person"], "나 · 만 27세")

@@ -43,13 +43,14 @@ class Job:
         """보정표 기록(rec = {for, lines, places, memo})으로 받는 사람마다 판정해 가장 좋은 것을 쓴다"""
         for_ = rec["for"]
         best, person = None, None
-        for p in judge.candidates(self.profile, for_):
+        people = [p for f in for_ for p in judge.candidates(self.profile, f)]
+        for p in [p for i, p in enumerate(people) if p not in people[:i]]:   # 가구 · 나 둘 다면 나는 한 번만
             v = judge.judge(judge.context(self.profile, p), rec["lines"])
             rank = (v["verdict"] != judge.YES_VERDICT, len(v["depends"]))
             if best is None or rank < (best["verdict"] != judge.YES_VERDICT, len(best["depends"])):
                 best, person = v, p
         if best is None:
-            best = {"verdict": judge.NO_VERDICT, "reason": f"{judge.FOR_LABELS[for_]} 대상 지원금이에요 (고르지 않음).",
+            best = {"verdict": judge.NO_VERDICT, "reason": f"{_labels(for_)} 대상 지원금이에요 (고르지 않음).",
                     "perks": [], "depends": [], "income_max": None}
         self._keep(s, best, person, {"for": for_, "lines": rec["lines"], "places": rec["places"], "memo": rec["memo"],
                                       "checked": True})
@@ -116,8 +117,12 @@ class Job:
         return {"id": benefit_id, "name": s.get("서비스명"), "target": s.get("지원대상"), "criteria": s.get("선정기준"),
                 "verdict": v["verdict"], "reason": v["reason"], "perks": v["perks"], "depends": v["depends"],
                 "checked": src["checked"], "memo": src["memo"], "lines": src["lines"],
-                "for": judge.FOR_LABELS.get(src["for"]), "person": v["person"],
+                "for": _labels(src["for"]) if src["for"] else None, "person": v["person"],
                 "steps": judge.explain(judge.context(self.profile, person), src["lines"]) if person else []}
+
+
+def _labels(for_: list[str]) -> str:
+    return " · ".join(judge.FOR_LABELS[f] for f in for_)
 
 
 # ---- 작업 보관 ----

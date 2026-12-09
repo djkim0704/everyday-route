@@ -3,13 +3,13 @@
 시트를 CSV 로 내려받아 api/app/rules/corrections.csv 에 둔다 (첫 줄은 시트의 칸 이름 그대로, 칸 순서는 상관없음).
 '정리함'에 체크한 줄만 쓰고, 서비스ID 가 같은 서비스에만 쓴다. 파일이 바뀌면 다음 판정부터 다시 읽는다.
 칸 → 판정할 줄:
-  받는 사람              나 · 자녀 · 부모님 · 가구 (비우면 나)
+  받는 사람              나 · 자녀 · 부모님 · 가구, 여러 명은 쉼표로 (비우면 나). 적힌 사람 중 고른 사람마다 판정
   나이 최소 / 최대        꼭 맞아야 하는 줄 (그리고)
   대상 · 가구 · 소득 상한  적힌 것 중 하나라도 맞으면 되는 한 줄 (또는). 대상 · 가구는 쉼표로 여러 개
   그 밖의 조건            조건으로 못 바꾼 글 줄 → 거르지 않고 '그 밖의 조건'으로 보인다
   신청할 곳              지도에 쓰는 곳 이름 (쉼표로 여러 개)
 모르는 값이 있으면 BadRow 로 멈춘다 (몇 번째 줄 어느 칸인지 알려 줌).
-record = {"for", "lines": [judge 줄], "places": [종류], "memo"}
+record = {"for": [받는 사람], "lines": [judge 줄], "places": [종류], "memo"}
 """
 import csv
 import re
@@ -59,9 +59,10 @@ def _number(row: dict, col: str, n: int) -> int | None:
 
 def to_record(row: dict, n: int) -> dict:
     """시트 한 줄 → record. n 은 시트의 줄 번호 (알림용)"""
-    who = (row.get("받는 사람") or "").strip()
-    if who and who not in FOR:
-        raise BadRow(f"보정표 {n}번째 줄 '받는 사람'을 모르겠어요: {who} (나 · 자녀 · 부모님 · 가구)")
+    who = _split(row.get("받는 사람"))
+    for w in who:
+        if w not in FOR:
+            raise BadRow(f"보정표 {n}번째 줄 '받는 사람'을 모르겠어요: {w} (나 · 자녀 · 부모님 · 가구, 여러 명은 쉼표로)")
     lines = []
     lo, hi = _number(row, "나이 최소", n), _number(row, "나이 최대", n)
     if lo is not None or hi is not None:
@@ -89,7 +90,7 @@ def to_record(row: dict, n: int) -> dict:
         if _key(name) not in kinds:
             raise BadRow(f"보정표 {n}번째 줄 '신청할 곳'의 '{name}' 을 모르겠어요 (값 목록 탭의 이름으로)")
         found.append(kinds[_key(name)])
-    return {"for": FOR.get(who, "self"), "lines": lines, "places": found, "memo": (row.get("메모") or "").strip()}
+    return {"for": list(dict.fromkeys(FOR[w] for w in who)) or ["self"], "lines": lines, "places": found, "memo": (row.get("메모") or "").strip()}
 
 
 def _line(text: str, mode: str, conds: list[dict]) -> dict:

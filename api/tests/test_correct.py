@@ -12,7 +12,7 @@ class ToRecordTest(unittest.TestCase):
         r = correct.to_record({"받는 사람": "부모님", "나이 최소": "65", "대상": "장애인, 국가보훈", "가구": "한부모·조손",
                                "소득 상한 (중위 %)": "50%", "그 밖의 조건": "국민연금 수급자", "신청할 곳": "주민센터 , 보건소",
                                "메모": "확인 필요"}, 2)
-        self.assertEqual((r["for"], r["places"], r["memo"]), ("parent", ["community_center", "health_center"], "확인 필요"))
+        self.assertEqual((r["for"], r["places"], r["memo"]), (["parent"], ["community_center", "health_center"], "확인 필요"))
         age, any_of, other = r["lines"]
         self.assertEqual((age["mode"], age["conds"]), ("all", [{"type": "age", "min": 65, "max": None}]))
         self.assertEqual(any_of["mode"], "any")
@@ -21,10 +21,13 @@ class ToRecordTest(unittest.TestCase):
         self.assertEqual((other["text"], other["conds"]), ("국민연금 수급자", []))
 
     def test_empty_row_is_open(self):
-        self.assertEqual(correct.to_record({}, 2), {"for": "self", "lines": [], "places": [], "memo": ""})
+        self.assertEqual(correct.to_record({}, 2), {"for": ["self"], "lines": [], "places": [], "memo": ""})
+
+    def test_several_recipients(self):
+        self.assertEqual(correct.to_record({"받는 사람": "나, 부모님, 나"}, 2)["for"], ["self", "parent"])
 
     def test_unknown_values_stop(self):
-        for bad in ({"받는 사람": "이웃"}, {"대상": "우주인"}, {"나이 최소": "스물"}, {"신청할 곳": "편의점"}):
+        for bad in ({"받는 사람": "이웃"}, {"받는 사람": "나, 이웃"}, {"대상": "우주인"}, {"나이 최소": "스물"}, {"신청할 곳": "편의점"}):
             with self.assertRaises(correct.BadRow) as e:
                 correct.to_record(bad, 7)
             self.assertIn("7번째 줄", str(e.exception))
