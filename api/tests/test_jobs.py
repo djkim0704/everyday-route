@@ -59,17 +59,18 @@ class Base(unittest.TestCase):
 
 
 class JobTest(Base):
-    def test_unchecked_pass_as_is(self):
-        """보정표에 없으면 1차 결과 그대로 '해당' · 그 밖의 조건"""
-        v = self.job().view()
-        self.assertEqual((v["searched"], v["corrected"], v["unchecked"], v["counts"]["해당"]), (6, 0, 6, 6))
-        self.assertEqual((v["items"][0]["checked"], v["items"][0]["depends"]), (False, ["other"]))
+    def test_unchecked_hidden(self):
+        """보정표에 없으면 결과에 안 보이고 개수만 (상세 판정 과정은 남음)"""
+        job = self.job()
+        v = job.view()
+        self.assertEqual((v["searched"], v["corrected"], v["unchecked"], v["counts"]["해당"], v["items"]), (6, 0, 6, 0, []))
+        self.assertFalse(job.trace("S000")["checked"])
 
     def test_corrected_filters(self):
         """만 65세 이상 서비스는 27세에게 빠지고, 정리함 체크 안 한 줄은 안 씀"""
         self.table(row("S000", lo=65), row("S001", lo=19, hi=39, places="주민센터, 온라인"), row("S002", False, lo=65))
         v = self.job().view()
-        self.assertEqual((v["corrected"], v["unchecked"], v["counts"]), (2, 4, {"해당": 5, "해당 안 됨": 1}))
+        self.assertEqual((v["corrected"], v["unchecked"], v["counts"]), (2, 4, {"해당": 1, "해당 안 됨": 1}))
         s001 = next(i for i in v["items"] if i["id"] == "S001")
         self.assertEqual((s001["checked"], s001["places"], s001["depends"]), (True, ["community_center", "online"], []))
 
@@ -83,20 +84,19 @@ class JobTest(Base):
     def test_keep_rows_pass_non_cash_type(self):
         """지원유형이 현금이 아니면 1차에서 빠지지만, '남김'에 체크하면 살아난다"""
         self.services[0]["지원유형"] = self.services[1]["지원유형"] = "이용권"
-        self.table(row("S001", False, keep="TRUE"))
+        self.table(row("S000"), row("S001", keep="TRUE"))
         ids = {i["id"] for i in self.job().view()["items"]}
         self.assertEqual(("S000" in ids, "S001" in ids), (False, True))
 
     def test_keep_only_row_passes_for_child_without_judging(self):
-        """'남김'만 체크한 이용권은 자녀만 골라도 1차 결과 그대로 남는다"""
+        """'남김'만 체크한 이용권은 자녀만 골라도 1차를 통과하지만, 정리함 전이라 결과에는 안 보인다"""
         self.services[0]["지원유형"] = "이용권"
         self.table(row("S000", False, keep="TRUE"))
         family = {**PROFILE, "targets": ["child"], "children": [{"age": 9}, {"age": 4}], "spouse": True}
         job = self.job(family)
         self.assertEqual((job.verdicts["S000"]["verdict"], job.verdicts["S000"]["person"]),
                          ("해당", "첫째 · 만 9세"))
-        item = next(i for i in job.view()["items"] if i["id"] == "S000")
-        self.assertEqual((item["checked"], item["depends"]), (False, ["other"]))
+        self.assertNotIn("S000", {i["id"] for i in job.view()["items"]})
         self.assertEqual((job.view()["corrected"], job.view()["unchecked"]), (0, 6))
 
     def test_any_of_target_house_income(self):
@@ -147,7 +147,8 @@ class ResultsJobTest(Base):
                 service.update({"소관기관유형": "중앙행정기관", "소관기관코드": "국가", "조회수": 1000 + i})
         self.services.reverse()   # 입력 순서와 다른 지역 우선 · 조회수 순서를 확인
         conditions = {s["서비스ID"]: {"JA0110": 0, "JA0111": 120} for s in self.services}
-        self.table(row("S000", lo=65), row("S002", lo=19, hi=39))
+        self.table(row("S000", lo=65), row("S002", lo=19, hi=39),
+                   *(row(s["서비스ID"]) for s in self.services if s["서비스ID"] not in ("S000", "S002")))
         with mock.patch.object(store, "conditions", conditions):
             job = self.job()
             expected = [s["서비스ID"] for s in search.run(PROFILE, self.services, conditions)
@@ -168,16 +169,16 @@ class ResultsJobTest(Base):
         with mock.patch.object(jobs, "_jobs", {}), mock.patch.object(jobs, "_by_key", {}):
             jid, job = jobs.start(PROFILE, self.services)
             self.assertEqual((job.view()["status"], job.view()["error"]), ("done", None))
-            self.assertEqual(len(job.view()["items"]), 6)
+            self.assertEqual((job.view()["unchecked"], job.view()["items"]), (6, []))
             self.assertEqual(jobs.start(PROFILE, self.services), (jid, job))
 
 
 class OtherTextTest(Base):
-    def test_other_text_from_table_or_target(self):
+    def test_other_text_from_table(self):
         self.table(row("S000", other="국민연금 수급자"))
         items = {i["id"]: i for i in self.job().view()["items"]}
         self.assertEqual(items["S000"]["other"], "국민연금 수급자")        # 보정표의 그 밖의 조건
-        self.assertEqual(items["S001"]["other"], "지원대상 글: 글 1")        # 보정표에 없음 → 지원대상 글
+        self.assertNotIn("S001", items)                                    # 보정표에 없음 → 숨김
 
 
 class PeopleJobTest(Base):
@@ -192,7 +193,7 @@ class PeopleJobTest(Base):
     def test_child_service_without_child_chosen(self):
         self.table(row("S000", who="자녀", hi=6))
         v = self.job().view()                                                 # 나만 고름 → 자녀 대상은 안 보임
-        self.assertEqual((len(v["items"]), v["other_target"]), (5, 1))
+        self.assertEqual((len(v["items"]), v["other_target"]), (0, 1))
 
     def test_several_recipients_judge_each_chosen_person(self):
         self.table(row("S000", who="나, 부모님", lo=65))

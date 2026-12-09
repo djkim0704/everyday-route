@@ -5,7 +5,7 @@
 2. 보정표에 정리된 서비스는 그 조건으로 판정한다 (2차). 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다
    (자녀 둘이면 둘 다 보고 맞는 아이 기준, 둘 다 해당이면 모르는 조건(depends)이 적은 쪽).
    고르지 않은 받는 사람의 서비스(예: 자녀를 안 골랐는데 자녀 대상)는 결과에 안 보인다 (other_target 개수만)
-3. 보정표에 아직 없는 서비스는 1차 결과 그대로 보인다 ('해당' · 그 밖의 조건, unchecked 개수)
+3. 보정표에 아직 없는(정리함 체크 전) 서비스는 결과에 안 보인다 (unchecked 개수만, 상세 판정 과정은 볼 수 있음)
 
 같은 상황(profile)으로 1시간 안에 다시 오면 같은 작업을 돌려준다 (보정표 파일이 바뀌었으면 새로 판정).
 """
@@ -58,7 +58,7 @@ class Job:
                                       "checked": True})
 
     def _unchecked(self, s: dict) -> None:
-        """보정표에 아직 없는 서비스: 1차 결과 그대로 '해당', 글은 직접 확인할 것(그 밖의 조건).
+        """보정표에 아직 없는 서비스: 결과(view)에는 안 보이고 상세(trace)용으로만 1차 결과 그대로 둔다.
         누구 대상인지 모르니 고른 사람 중 맨 앞(나 · 자녀 · 부모님 순)에 둔다"""
         groups = options.people(self.profile)
         first = (groups["self"] + groups["child"] + groups["parent"])[:1]
@@ -81,12 +81,14 @@ class Job:
     def view(self) -> dict:
         """결과. items 는 '해당'만 (시도 · 시군구 것 먼저), counts 는 판정마다 개수,
         depends 는 모르는 조건 종류별 개수(결과 화면 탭), other_target 은 고르지 않은 받는 사람 대상 개수.
-        searched: 1차로 거른 수 · corrected: 그중 보정표로 다시 본 수 · unchecked: 보정표에 아직 없는 수.
+        searched: 1차로 거른 수 · corrected: 그중 보정표로 다시 본 수 · unchecked: 보정표에 아직 없어 숨긴 수.
         item 의 depends: 모르는 조건 종류 · income_fits: 들 수 있는 소득 구간 (소득 필터용) · checked: 보정표로 봤는지"""
         items, counts, other = [], {k: 0 for k in VERDICTS}, 0
         depends = {k: 0 for k in judge.DEPENDS}
         for s in self.rows:
             v = self.verdicts[s["서비스ID"]]
+            if not self.sources[s["서비스ID"]]["checked"]:
+                continue   # 보정표 정리 전은 숨김 (unchecked 개수만)
             if v["person"] is None:
                 other += 1
                 continue
@@ -96,7 +98,7 @@ class Job:
                 items.append({**search.summary(s), "verdict": v["verdict"], "reason": v["reason"],
                               "for": v["for"], "person": v["person"], "places": src["places"], "checked": src["checked"],
                               "depends": v["depends"], "income_fits": judge.income_fits(v["income_max"]),
-                              "other": _other(s, src) if "other" in v["depends"] else ""})
+                              "other": _other(src) if "other" in v["depends"] else ""})
                 for d in v["depends"]:
                     depends[d] += 1
         corrected = sum(1 for src in self.sources.values() if src["checked"])
@@ -123,12 +125,9 @@ class Job:
                 "steps": judge.explain(judge.context(self.profile, person), src["lines"]) if person else []}
 
 
-def _other(s: dict, src: dict) -> str:
-    """'그 밖의 조건'이 뭔지: 보정표의 그 밖의 조건 글, 보정표에 없으면 지원대상 글 앞부분"""
-    if src["checked"]:
-        return " / ".join(line["text"] for line in src["lines"] if not line["conds"])
-    text = " ".join((s.get("지원대상") or "").split())
-    return f"지원대상 글: {text[:120]}{'…' if len(text) > 120 else ''}" if text else ""
+def _other(src: dict) -> str:
+    """'그 밖의 조건'이 뭔지: 보정표의 그 밖의 조건 글"""
+    return " / ".join(line["text"] for line in src["lines"] if not line["conds"])
 
 
 def _labels(for_: list[str]) -> str:

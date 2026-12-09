@@ -5,7 +5,7 @@ description: 판정 하네스(api/scripts/bench.py)로 예시 상황(bench/cases
 
 # bench
 
-LLM 을 부르지 않는다. 2차 거르기는 보정표(api/app/rules/corrections.csv, 구글 시트에서 내려받은 것)로만 한다. 보정표에 없는 서비스는 1차 결과 그대로 '해당'이다.
+LLM 을 부르지 않는다. 2차 거르기는 보정표(api/app/rules/corrections.csv, 구글 시트에서 내려받은 것)로만 한다. 보정표에 없는 서비스는 판정 기록상 1차 결과 그대로 '해당'이지만 화면에는 안 보인다 (보정 전 수만).
 
 ## 명령 (프로젝트 폴더에서, 키는 .env 로)
 ```

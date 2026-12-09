@@ -11,7 +11,7 @@ api/                FastAPI (8001)
                       상황 → 받는 사람별 정보 · 우리 집 코드(1인가구 · 한부모 · 다자녀 · 무주택은 계산)
     regions.py        지역 표(regions.json, 시도 16 · 시군구 227 · 시도 교육청의 정부24 소관기관코드): 드롭다운 · 지역 코드 → 이름 · 기관 코드
     search.py         1차 거르기: 지역(소관기관코드) · 사용자구분 · 지원유형(현금 · 융자 · 장학금) · 지원조건 코드 (나이 코드는 고른 사람 중 한 명이라도 맞으면 통과, AI 없음)
-    jobs.py           판정 작업: 1차로 거른 서비스 중 보정표에 있는 것은 judge 로 다시 판정(2차), 없는 것은 1차 그대로(unchecked), 작업 보관 (메모리, 같은 상황 · 같은 보정표면 1시간 재사용)
+    jobs.py           판정 작업: 1차로 거른 서비스 중 보정표에 있는 것은 judge 로 다시 판정(2차), 없는 것은 숨김(unchecked 개수만), 작업 보관 (메모리, 같은 상황 · 같은 보정표면 1시간 재사용)
     correct.py        2차 거르기 보정표: rules/corrections.csv(구글 시트 '보정' 탭을 내려받은 것, 사람이 글을 읽고 정리) → 판정할 줄 (나이는 그리고, 대상 · 가구 · 소득은 또는)
     judge.py          판정할 줄을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 해당 안 됨 (모름은 거르지 않고 depends 로 남겨 결과 탭으로)
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
@@ -38,7 +38,7 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
 |---|---|---|
 | `/` 입력 (트리) | `GET /options` | 고를 수 있는 지역(시도 → 시군구) · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
-| `/results` 결과 (목록 \| 지도 탭 `?view=map`, 모르는 정보별 탭 `?only=`, 소득 구간 필터 `?inc=`) | `POST /results` | 고른 지역 · 전국 서비스를 받아 두고(store, 하루) 코드로 거른 뒤(1차) 보정표로 다시 걸러(2차) `job_id` · 결과(`searched` 1차 수 · `corrected` 보정표로 본 수 · `unchecked` 보정 전 수) (같은 상황 · 같은 보정표면 1시간 동안 같은 작업) |
+| `/results` 결과 (목록 \| 지도 탭 `?view=map`, 모르는 정보별 탭 `?only=`, 소득 구간 필터 `?inc=`) | `POST /results` | 고른 지역 · 전국 서비스를 받아 두고(store, 하루) 코드로 거른 뒤(1차) 보정표로 다시 걸러(2차) `job_id` · 결과(`searched` 1차 수 · `corrected` 보정표로 본 수 · `unchecked` 보정표에 없어 숨긴 수) (같은 상황 · 같은 보정표면 1시간 동안 같은 작업) |
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 시군구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 보정표 조건(`checked` 보정표로 봤는지 · `memo`) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |

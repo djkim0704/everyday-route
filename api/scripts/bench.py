@@ -1,5 +1,5 @@
 """판정 하네스: 예시 상황(bench/cases.json)을 1차 거르기 → 보정표(api/app/rules/corrections.csv)로 2차 거르기 하고, 기준 결과와 판정을 비교한다.
-LLM 을 부르지 않는다. 보정표에 아직 없는 서비스는 1차 결과 그대로 '해당'(unchecked 개수)이다.
+LLM 을 부르지 않는다. 보정표에 아직 없는 서비스는 결과에 안 보인다(unchecked 개수만).
 
 사용 (프로젝트 폴더에서):
   python api/scripts/bench.py --label x                    돌리고 기준과 비교

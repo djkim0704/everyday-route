@@ -112,7 +112,7 @@ def _job(job_id: str) -> jobs.Job:
 @app.post("/results")
 async def results(p: Profile):
     """고른 지역의 서비스를 받아 두고(store, 하루 보관) 코드로 거른 뒤(1차) 보정표(correct)로 다시 거른다(2차).
-    job_id 와 결과를 돌려준다 (같은 상황이면 1시간 동안 같은 작업). 보정표에 아직 없는 서비스는 1차 결과 그대로(unchecked)"""
+    job_id 와 결과를 돌려준다 (같은 상황이면 1시간 동안 같은 작업). 보정표에 아직 없는 서비스는 숨김(unchecked 개수만)"""
     profile = p.model_dump()
     options.check(profile)
     job_id, job = jobs.start(profile, await store.load(profile["region"]))
