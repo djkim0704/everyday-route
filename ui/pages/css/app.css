@@ -45,8 +45,7 @@ a { color: inherit; text-decoration: none; }
 .summary .s3 { display: flex; gap: 14px; font-size: 13px; margin-top: 10px; }
 .group { display: flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 4px; display: inline-block; }
-.dot.ok { background: #12855b; } .dot.maybe { background: #b26a00; } .dot.chk { background: #9aa1ab; }
-.badge.maybe { background: #fff3df; color: #b26a00; }
+.dot.ok { background: #12855b; }
 .card .why { -webkit-line-clamp: 3; }
 
 .loading { position: fixed; inset: 0; background: rgba(255,255,255,.96); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; z-index: 10; }
@@ -89,7 +88,6 @@ a { color: inherit; text-decoration: none; }
 .trace { border: 2px solid var(--brand); background: #f7faff; border-radius: 16px; padding: 14px 14px 12px; margin-bottom: 16px; }
 .trace-head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; }
 .trace-reason { font-size: 13px; color: var(--sub); margin: 6px 0 4px; line-height: 1.5; }
-.trace .badge.maybe { background: #fff3dc; color: #b26a00; } .trace .badge.check { background: var(--bg); color: var(--sub); }
 .trace .badge.no { background: #fdecec; color: #c4302b; }
 .step { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin: 14px 0 6px; flex-wrap: wrap; }
 .step .n { display: inline-flex; width: 20px; height: 20px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 11px; align-items: center; justify-content: center; }
@@ -149,7 +147,6 @@ fieldset[hidden] { display: none; }
 .chips.gap { margin-top: 8px; }
 .x { border: 0; background: none; color: var(--mute); font-size: 13px; cursor: pointer; font-family: inherit; }
 .btn.line { background: #fff; color: var(--brand); border: 1px dashed var(--brand); }
-.badge.chk { background: var(--bg); color: var(--sub); }
 .form-error { color: #c62828; font-size: 13px; margin-bottom: 8px; text-align: center; }
 .need { border-radius: 12px; outline: 2px solid #f3b4b4; outline-offset: 4px; }
 
