@@ -13,7 +13,7 @@ ME = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "c
 
 def _service(i, org="서울특별시 광진구", kind="시군구", code="3040000"):
     return {"서비스ID": f"S{i:03d}", "서비스명": f"서비스 {i}", "소관기관명": org, "소관기관유형": kind, "소관기관코드": code,
-            "사용자구분": "개인", "조회수": 100 - i}
+            "사용자구분": "개인", "지원유형": "현금", "조회수": 100 - i}
 
 
 GWANGJIN = regions.get("3040000")
@@ -49,6 +49,14 @@ class RegionTableTest(unittest.TestCase):
     def test_short_names(self):
         self.assertEqual([regions._short(n) for n in ("서울특별시", "경기도", "충청북도", "전북특별자치도", "전남광주통합특별시")],
                          ["서울", "경기", "충북", "전북", "전남광주"])
+
+
+class CashTest(unittest.TestCase):
+    """지원유형은 현금 관련만: 현금 · 현금(감면) 등이 하나라도 있으면 통과"""
+    def test_cash_only(self):
+        for kind, ok in (("현금", True), ("현금(융자)", True), ("이용권||현금(감면)", True),
+                         ("이용권", False), ("현물||기타(상담)", False), (None, False)):
+            self.assertEqual(search._cash_ok({"지원유형": kind}), ok, kind)
 
 
 class RunTest(unittest.TestCase):

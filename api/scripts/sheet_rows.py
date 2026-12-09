@@ -1,6 +1,6 @@
 """보정표에 넣을 다음 서비스 N개를 CSV 로 뽑는다 (구글 시트 '보정' 탭에 가져오기 → 사람이 조건을 채움).
 
-고르는 것: 전국 서비스 중 개인 · 가구 대상이고 정부24 지원조건 코드가 대상 · 가구를 제한하지 않는 것('코드로는 누구나'),
+고르는 것: 전국 서비스 중 개인 · 가구 대상 현금 지원이고 정부24 지원조건 코드가 대상 · 가구를 제한하지 않는 것('코드로는 누구나'),
 조회수 많은 것부터, api/app/rules/corrections.csv 에 이미 있는 서비스ID 와 원문(지원대상 · 선정기준)이 같은 것은 뺀다.
 원문은 시트에서 읽기 좋게 400자까지만 (전체는 정부24 링크).
 
@@ -50,7 +50,7 @@ async def pick(count: int) -> list[list]:
     rows = []
     for s in sorted(services, key=lambda s: -int(s.get("조회수") or 0)):
         text = (s.get("지원대상"), s.get("선정기준"))
-        if (s["서비스ID"] in ids or text in texts or not search._user_type_ok(s)
+        if (s["서비스ID"] in ids or text in texts or not search._user_type_ok(s) or not search._cash_ok(s)
                 or not code_open(store.conditions.get(s["서비스ID"]) or {})):
             continue
         texts.add(text)

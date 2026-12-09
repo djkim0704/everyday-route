@@ -1,4 +1,4 @@
-"""1차 거르기: 지역 · 사용자구분 · 지원조건 코드로 내 상황에 안 맞는 서비스를 뺀다 (AI 없음).
+"""1차 거르기: 지역 · 사용자구분 · 지원유형(현금만) · 지원조건 코드로 내 상황에 안 맞는 서비스를 뺀다 (AI 없음).
 모르는 정보(답하지 않은 것)로는 빼지 않는다: 코드 그룹은 아는 코드로만 '아님'을 판단한다.
 
 서비스 dict 는 공공서비스 API 원본 그대로(한글 키)다.
@@ -29,6 +29,11 @@ def _user_type_ok(s):
     """사용자구분에 개인 또는 가구가 있는 서비스만 통과 (사업자·단체 전용은 뺀다)"""
     kinds = set((s.get("사용자구분") or "").split("||"))
     return bool(kinds & {"개인", "가구"})
+
+
+def _cash_ok(s):
+    """지원유형에 현금 · 현금(감면 · 융자 · 보험 · 장학금 등)이 하나라도 있는 서비스만 (이용권 · 현물 · 상담 · 교육 등은 뺀다)"""
+    return any(k.startswith("현금") for k in (s.get("지원유형") or "").split("||"))
 
 
 def _group_ok(c, group, mine, known, none_code=None):
@@ -84,7 +89,7 @@ def run(me: dict, services: list[dict], conds: dict) -> list[dict]:
     out = []
     for s in services:
         c = conds.get(s["서비스ID"])
-        if c and _region_ok(s, region) and _user_type_ok(s) and _cond_ok(c, me, persons, codes, known):
+        if c and _region_ok(s, region) and _user_type_ok(s) and _cash_ok(s) and _cond_ok(c, me, persons, codes, known):
             out.append(s)
     # 시도 · 시군구 서비스를 먼저, 그다음 조회수 순
     out.sort(key=lambda s: (not is_local(s), -(s.get("조회수") or 0)))
