@@ -1,7 +1,7 @@
 """판정 작업: 1차로 거른 서비스를 보정표(correct.py, 사람이 구글 시트에 정리한 조건)로 judge.py 가 다시 거른다 (2차).
 판정 뒤에 LLM(pick.py, Haiku)이 '해당' 중 꼭 필요한 것 TOP 30 을 골라 그것만 보여 준다 (판정은 LLM 이 하지 않음). 작업은 메모리에만 두고 id 로 찾는다 (상세 · 지도가 같은 결과를 보게).
 
-1. 1차 거르기(search.run): 지역 · 사용자구분 · 지원유형(현금만) · 지원조건 코드로 넉넉하게 고른다
+1. 1차 거르기(search.run): 지역 · 사용자구분 · 지원유형(현금 · 융자 · 장학금) · 지원조건 코드로 넉넉하게 고른다
 2. 보정표에 정리된 서비스는 그 조건으로 판정한다 (2차). 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다
    (자녀 둘이면 둘 다 보고 맞는 아이 기준, 둘 다 해당이면 모르는 조건(depends)이 적은 쪽).
    고르지 않은 받는 사람의 서비스(예: 자녀를 안 골랐는데 자녀 대상)는 결과에 안 보인다 (other_target 개수만)
@@ -27,11 +27,13 @@ class Job:
     def __init__(self, profile: dict, services: list[dict]):
         options.check(profile)
         self.profile = profile
-        self.rows = search.run(profile, services, store.conditions)   # services: store.load(지역) 이 받아 둔 것
+        table = correct.all_records()
+        # services: store.load(지역) 이 받아 둔 것. 보정표에서 '뺌'인 것은 1차 결과에서도 뺀다
+        self.rows = [s for s in search.run(profile, services, store.conditions)
+                     if not table.get(s["서비스ID"], {}).get("drop")]
         self.started = time.monotonic()
         self.verdicts: dict[str, dict] = {}
         self.sources: dict[str, dict] = {}   # 서비스ID → {for, lines, places, memo, person, checked} (판정 과정 보기용)
-        table = correct.all_records()
         for s in self.rows:
             rec = table.get(s["서비스ID"])
             if rec:

@@ -52,10 +52,10 @@ class RegionTableTest(unittest.TestCase):
 
 
 class CashTest(unittest.TestCase):
-    """지원유형은 현금 관련만: 현금 · 현금(감면) 등이 하나라도 있으면 통과"""
+    """지원유형은 현금 · 융자 · 장학금만: 하나라도 있으면 통과, 감면 · 보험은 뺀다"""
     def test_cash_only(self):
-        for kind, ok in (("현금", True), ("현금(융자)", True), ("이용권||현금(감면)", True),
-                         ("이용권", False), ("현물||기타(상담)", False), (None, False)):
+        for kind, ok in (("현금", True), ("현금(융자)", True), ("현금(장학금)", True), ("이용권||현금", True),
+                         ("현금(감면)", False), ("현금(보험)", False), ("이용권", False), ("현물||기타(상담)", False), (None, False)):
             self.assertEqual(search._cash_ok({"지원유형": kind}), ok, kind)
 
 
