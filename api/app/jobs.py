@@ -37,7 +37,7 @@ class Job:
         self.sources: dict[str, dict] = {}   # 서비스ID → {for, lines, places, memo, person, checked} (판정 과정 보기용)
         for s in self.rows:
             rec = table.get(s["서비스ID"])
-            if rec:
+            if rec and rec["checked"]:
                 self._judge(s, rec)
             else:
                 self._unchecked(s)

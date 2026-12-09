@@ -1,5 +1,7 @@
 """보정표(correct.py) 테스트: 시트 한 줄이 판정할 줄로 바뀌는지, 모르는 값이면 멈추는지, 레포의 corrections.csv 가 읽히는지."""
+import csv
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -21,7 +23,7 @@ class ToRecordTest(unittest.TestCase):
         self.assertEqual((other["text"], other["conds"]), ("국민연금 수급자", []))
 
     def test_empty_row_is_open(self):
-        self.assertEqual(correct.to_record({}, 2), {"for": ["self"], "lines": [], "places": [], "memo": "", "drop": False, "keep": False})
+        self.assertEqual(correct.to_record({}, 2), {"for": ["self"], "lines": [], "places": [], "memo": "", "checked": False, "drop": False, "keep": False})
 
     def test_several_recipients(self):
         self.assertEqual(correct.to_record({"받는 사람": "나, 부모님, 나"}, 2)["for"], ["self", "parent"])
@@ -37,6 +39,34 @@ class ToRecordTest(unittest.TestCase):
         from api.app import judge
         known = set(judge.PERSON_CODES) | set(judge.HOUSE_CODES) | set(judge.HOUSING)
         self.assertEqual({f"{t}.{v}" for t, v in correct.NAMES.values()} - known, set())
+
+
+class ReadTest(unittest.TestCase):
+    def test_duplicate_checked_ids_stop(self):
+        for flag in ("정리함", "뺌", "남김"):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "corrections.csv"
+                with path.open("w", encoding="utf-8-sig", newline="") as f:
+                    writer = csv.DictWriter(f, ["서비스ID", "정리함", "뺌", "남김"])
+                    writer.writeheader()
+                    writer.writerows([{"서비스ID": "S001"},
+                                      {"서비스ID": "S001", "정리함": "TRUE"},
+                                      {"서비스ID": "S001", flag: "TRUE"}])
+                with self.assertRaises(correct.BadRow) as error:
+                    correct.read(path)
+                for text in ("3번째 줄", "4번째 줄", "S001"):
+                    self.assertIn(text, str(error.exception))
+
+    def test_checked_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "corrections.csv"
+            path.write_text("서비스ID,정리함,뺌,남김\nS000,FALSE,FALSE,FALSE\nS001,TRUE,,\nS002,FALSE,,TRUE\nS003,FALSE,TRUE,\n",
+                            encoding="utf-8-sig")
+            records = correct.read(path)
+        self.assertEqual(set(records), {"S001", "S002", "S003"})
+        self.assertTrue(records["S001"]["checked"])
+        self.assertFalse(records["S002"]["checked"])
+        self.assertFalse(records["S003"]["checked"])
 
 
 class RepoTableTest(unittest.TestCase):

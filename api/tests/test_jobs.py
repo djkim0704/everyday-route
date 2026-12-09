@@ -91,6 +91,18 @@ class JobTest(Base):
         ids = {i["id"] for i in self.job().view()["items"]}
         self.assertEqual(("S000" in ids, "S001" in ids), (False, True))
 
+    def test_keep_only_row_passes_for_child_without_judging(self):
+        """'남김'만 체크한 이용권은 자녀만 골라도 1차 결과 그대로 남는다"""
+        self.services[0]["지원유형"] = "이용권"
+        self.table(row("S000", False, keep="TRUE"))
+        family = {**PROFILE, "targets": ["child"], "children": [{"age": 9}, {"age": 4}], "spouse": True}
+        job = self.job(family)
+        self.assertEqual((job.verdicts["S000"]["verdict"], job.verdicts["S000"]["person"]),
+                         ("해당", "첫째 · 만 9세"))
+        item = next(i for i in job.view()["items"] if i["id"] == "S000")
+        self.assertEqual((item["checked"], item["depends"]), (False, ["other"]))
+        self.assertEqual((job.view()["corrected"], job.view()["unchecked"]), (0, 6))
+
     def test_any_of_target_house_income(self):
         """대상 · 가구 · 소득은 하나라도 맞으면 (또는)"""
         self.table(row("S000", target="장애인", house="무주택"),                 # 자가 · 장애 없음 → 둘 다 아님

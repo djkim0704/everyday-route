@@ -708,7 +708,6 @@ B41000200017,시설원예 EHP 지원,한국전력공사,2077,,,https://www.gov.k
 B41000200016,육상수조 EHP 지원,한국전력공사,1657,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/B41000200016,,,,,,,,,FALSE,TRUE,FALSE,뺌: 양식장 난방설비 교체 사업비로 농어업인 여부만으로 구분 불가함.
 154300005028,그린바이오 제품 상용화 지원,농림축산식품부,1278,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/154300005028,,,,,,,,,FALSE,TRUE,FALSE,뺌: 그린바이오산업법에 따라 신고한 기업 전용 제품개발·수출 지원임.
 154300005050,노후 농업기계 미세먼지 저감대책 지원,농림축산식품부,18,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/154300005050,,,,,,,,,FALSE,FALSE,FALSE,안 뺌: 애매: 농업인 소유 노후 트랙터·콤바인 폐차보조금도 원문에 포함됨.
-B55271100008,건설근로자 퇴직공제금 지급,건설근로자공제회,50356,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/B55271100008,,,,,,,,,FALSE,TRUE,FALSE,뺌: 퇴직공제에 가입한 건설근로자 전용으로 직업 입력만으로 구분할 수 없음.
 B55271100003,건설노동자 대부금 지원,건설근로자공제회,22426,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/B55271100003,,,,,,,,,FALSE,TRUE,FALSE,뺌: 퇴직공제 적립 건설노동자 전용 대출로 직업 입력에서 구분 불가함.
 GPV000000110,제대군인 전직지원금,국가보훈부,18141,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/GPV000000110,,,,,,,,,FALSE,FALSE,FALSE,안 뺌: 애매: 제대군인 구직수당으로 보훈 입력의 포괄 범위 확인이 필요함.
 B55271100001,건설노동자 결혼식 지원,건설근로자공제회,10023,,,https://www.gov.kr/portal/rcvfvrSvc/dtlEx/B55271100001,,,,,,,,,FALSE,TRUE,FALSE,뺌: 퇴직공제 적립요건을 충족한 건설노동자 전용 결혼지원금임.
