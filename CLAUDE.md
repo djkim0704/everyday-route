@@ -40,4 +40,4 @@
 `종류/내용` 한 줄 (feat · fix · refactor · docs · chore). Claude 공동 작성자를 넣지 않는다. 자세한 건 commit 스킬.
 
 ## 테스트
-`python3 -m unittest discover -s api/tests -t .` (AI 를 부르지 않음, 데이터 없이 돈다). CI(`.github/workflows/ci.yml`)도 같은 것을 돌린다.
+`uv run --no-project --with-requirements requirements.txt python -m unittest discover -s api/tests -t .` (AI 를 부르지 않음, 데이터 없이 돈다. 시스템 python 에는 fastapi · httpx 가 없어 uv 로 의존성을 넣는다). CI(`.github/workflows/ci.yml`)는 requirements 를 설치하고 같은 테스트를 돌린다.

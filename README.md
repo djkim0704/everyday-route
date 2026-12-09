@@ -58,7 +58,7 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 ## 개발 workflow
 - Claude Code 스킬 (`.claude/skills/`, 안내는 `CLAUDE.md`): `local-up`(./dev.sh 로 띄우기·끄기) · `bench`(예시 판정 비교) · `commit`(커밋 규칙) · `rules`(보정표 · 판정 고치기)
 - 로컬 실행: `./dev.sh up | down | restart | status | logs [api|ui]`
-- 테스트: `python3 -m unittest discover -s api/tests -t .` (AI 없이, 데이터 없이)
+- 테스트: `uv run --no-project --with-requirements requirements.txt python -m unittest discover -s api/tests -t .` (AI 없이, 데이터 없이)
 - CI: `.github/workflows/ci.yml` 푸시·PR 마다 문법 · 테스트 · Django check · 스킬 형식 (모델 안 부름)
 - 커밋: `종류/내용` 한 줄 (feat · fix · refactor · docs · chore)
 
