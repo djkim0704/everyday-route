@@ -112,7 +112,9 @@ class Job:
                 for d in v["depends"]:
                     depends[d] += 1
         items.sort(key=lambda i: not i["is_local"])
-        if self.top is not None:                        # LLM 이 고른 것만, 고른 순서로, 이유를 붙여
+        if self.top is None:                            # 고르기 전에는 다 보여 주지 않는다 (TOP 만 보여 줌)
+            items = []
+        else:                                           # LLM 이 고른 것만, 고른 순서로, 이유를 붙여
             by_id = {i["id"]: i for i in items}
             items = [{**by_id[t["id"]], "reason": t["why"] or by_id[t["id"]]["reason"]} for t in self.top if t["id"] in by_id]
         corrected = sum(1 for src in self.sources.values() if src["checked"])
@@ -155,6 +157,7 @@ def _labels(for_: list[str]) -> str:
 # ---- 작업 보관 ----
 
 _jobs: dict[str, Job] = {}
+_tasks: set = set()
 _by_key: dict[str, str] = {}
 
 
@@ -177,7 +180,9 @@ def start(profile: dict, services: list[dict]) -> tuple[str, Job]:
         return jid, _jobs[jid]
     job = Job(profile, services)
     try:
-        asyncio.get_running_loop().create_task(job.choose())   # 판정은 끝, TOP 고르기는 뒤에서 (화면은 running 동안 1초마다 다시 봄)
+        task = asyncio.get_running_loop().create_task(job.choose())
+        _tasks.add(task)                                      # 참조를 잡아 두지 않으면 끝나기 전에 사라질 수 있음
+        task.add_done_callback(_tasks.discard)   # 판정은 끝, TOP 고르기는 뒤에서 (화면은 running 동안 1초마다 다시 봄)
     except RuntimeError:                                         # 이벤트 루프 밖(스크립트 · 동기 테스트)이면 고르지 않음
         pass
     jid = uuid.uuid4().hex[:12]

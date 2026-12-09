@@ -55,7 +55,7 @@ async def top(situation: str, items: list[dict]) -> list[dict]:
     if not items:
         return []
     proc = await asyncio.create_subprocess_exec(
-        "claude", "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+        "claude", "-p", "--model", MODEL, "--effort", "low", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
         "--system-prompt", SYSTEM, "--output-format", "json", "--json-schema", SCHEMA,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:

@@ -54,8 +54,12 @@ class Base(unittest.TestCase):
             w.writerows(rows)
         correct._loaded = None
 
-    def job(self, profile=PROFILE):
-        return jobs.Job(profile, self.services)
+    def job(self, profile=PROFILE, picked=True):
+        """picked: LLM 이 '해당'을 전부 고른 것으로 둔다 (판정 결과를 그대로 보려고)"""
+        job = jobs.Job(profile, self.services)
+        if picked:
+            job.top = [{"id": i["id"], "why": ""} for i in job._yes()]
+        return job
 
 
 class JobTest(Base):
@@ -115,8 +119,8 @@ class JobTest(Base):
 
 class PickJobTest(Base):
     def test_view_shows_only_picked_in_order_with_reason(self):
-        job = self.job()
-        self.assertEqual(job.view()["status"], "running")                  # 판정 뒤 고르기 전
+        job = self.job(picked=False)
+        self.assertEqual((job.view()["status"], job.view()["items"]), ("running", []))   # 고르기 전엔 안 보여 줌
         job.top = [{"id": "S003", "why": "월세 부담을 줄여요"}, {"id": "S001", "why": ""}, {"id": "없음", "why": "x"}]
         items = job.view()["items"]
         self.assertEqual([(i["id"], i["reason"]) for i in items][0], ("S003", "월세 부담을 줄여요"))
@@ -125,7 +129,7 @@ class PickJobTest(Base):
     def test_choose_sets_done_or_error(self):
         import asyncio
         from api.app import pick
-        job = self.job()
+        job = self.job(picked=False)
         with mock.patch.object(pick, "top", mock.AsyncMock(return_value=[{"id": "S002", "why": "y"}])) as top:
             asyncio.run(job.choose())
         self.assertEqual((job.status, job.top), ("done", [{"id": "S002", "why": "y"}]))
