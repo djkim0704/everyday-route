@@ -108,7 +108,8 @@ class Job:
                 src = self.sources[s["서비스ID"]]
                 items.append({**search.summary(s), "verdict": v["verdict"], "reason": v["reason"],
                               "for": v["for"], "person": v["person"], "places": src["places"], "checked": src["checked"],
-                              "depends": v["depends"], "income_fits": judge.income_fits(v["income_max"])})
+                              "depends": v["depends"], "income_fits": judge.income_fits(v["income_max"]),
+                              "other": _other(s, src) if "other" in v["depends"] else ""})
                 for d in v["depends"]:
                     depends[d] += 1
         items.sort(key=lambda i: not i["is_local"])
@@ -139,6 +140,14 @@ class Job:
                 "checked": src["checked"], "memo": src["memo"], "lines": src["lines"],
                 "for": _labels(src["for"]) if src["for"] else None, "person": v["person"],
                 "steps": judge.explain(judge.context(self.profile, person), src["lines"]) if person else []}
+
+
+def _other(s: dict, src: dict) -> str:
+    """'그 밖의 조건'이 뭔지: 보정표의 그 밖의 조건 글, 보정표에 없으면 지원대상 글 앞부분"""
+    if src["checked"]:
+        return " / ".join(line["text"] for line in src["lines"] if not line["conds"])
+    text = " ".join((s.get("지원대상") or "").split())
+    return f"지원대상 글: {text[:120]}{'…' if len(text) > 120 else ''}" if text else ""
 
 
 def _situation(profile: dict, people: list[str]) -> str:

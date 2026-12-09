@@ -140,6 +140,14 @@ class PickJobTest(Base):
         self.assertIn("한도", job.view()["error"])
 
 
+class OtherTextTest(Base):
+    def test_other_text_from_table_or_target(self):
+        self.table(row("S000", other="국민연금 수급자"))
+        items = {i["id"]: i for i in self.job().view()["items"]}
+        self.assertEqual(items["S000"]["other"], "국민연금 수급자")        # 보정표의 그 밖의 조건
+        self.assertEqual(items["S001"]["other"], "지원대상 글: 글 1")        # 보정표에 없음 → 지원대상 글
+
+
 class PeopleJobTest(Base):
     def test_child_service_judged_for_matching_child(self):
         self.table(row("S000", who="자녀", hi=6))

@@ -95,9 +95,10 @@ def _tags(data, profile, filters):
     return list(dict.fromkeys(tags))
 
 
-def _filters(data, q, filters):
-    """모르는 정보별 탭(only)과 소득 구간 필터(inc). 고른 것으로 거른 목록과 탭 · 필터 링크를 돌려준다"""
-    only, inc = q.get("only", "all"), q.get("inc", "")
+def _filters(data, q, filters, unsure):
+    """모르는 정보별 탭(only)과 소득 구간 필터(inc). 고른 것으로 거른 목록과 탭 · 필터 링크를 돌려준다.
+    둘 다 소득을 '잘 모르겠어요'로 골랐을 때(unsure)만 보여 준다"""
+    only, inc = (q.get("only", "all"), q.get("inc", "")) if unsure else ("all", "")
     labels = data.get("depend_labels", {})
     if only not in ("all", "clear") and only not in data.get("depends", {}):
         only = "all"
@@ -119,19 +120,21 @@ def _filters(data, q, filters):
         items = [i for i in items if not i["depends"]]
     elif only != "all":
         items = [i for i in items if only in i["depends"]]
+    if not unsure:
+        tabs = tabs[:1]
     incomes = []
-    if "income" in data.get("depends", {}):
+    if unsure and "income" in data.get("depends", {}):
         incomes = [{"label": "소득 전체", "on": not inc, "href": href(inc="")}]
         incomes += [{"label": v, "on": inc == k, "href": href(inc=k)} for k, v in income_labels.items()]
     for i in items:
-        i["unknown"] = " · ".join(labels.get(d, d) for d in i["depends"])
+        i["unknown"] = " · ".join(labels.get(d, d) for d in i["depends"] if not (d == "other" and i.get("other")))
     return items, tabs, incomes
 
 
 def _body(data, profile, view, q):
     """결과 본문(_results_body.html)에 넘길 값: 탭 · 필터로 거른 목록의 받는 사람별 묶음, 입력 태그, 진행 · 측정 값"""
     filters, _ = _options()
-    items, tabs, incomes = _filters(data, q, filters)
+    items, tabs, incomes = _filters(data, q, filters, unsure=not profile.get("income"))
     groups = []
     for person in data.get("people", []):
         mine = [i for i in items if i.get("person") == person]
