@@ -24,13 +24,13 @@ ui/                 Django (8000), DB 없음
   manage.py
   config/           settings.py · urls.py · wsgi.py
   pages/            views.py(화면 연결) · urls.py · api.py(api 호출 함수)
-    templates/        base · index(입력 트리) · results(결과: 목록|지도 탭) · _results_body(결과 본문, 판단 중 1초마다 다시 그림) · detail(상세)
+    templates/        base · index(입력 트리) · results(결과: 목록|지도 탭) · _results_body(판정이 끝난 결과 본문) · detail(상세)
     css/              app.css
 bench/              cases.json(예시 상황) · baseline.json(기준 결과) · runs/(측정 기록, git 제외)
 docs/               설명 그림 png · src/(그림을 만드는 html)
 ```
 주소(main.py)·화면(views.py)은 얇게 두고 일은 하는 일별 파일에 둔다.
-흐름: 1차 거르기(정부24 지원조건 코드, 넉넉하게) → 2차 거르기(보정표, 사람이 정리한 조건으로 judge 판정). LLM 은 쓰지 않는다.
+흐름: 1차 거르기(정부24 지원조건 코드, 넉넉하게) → 2차 보정표 판정(사람이 정리한 조건으로 judge 판정) → '해당' 전부. 판정은 작업을 만들 때 끝나고, search.run 순서(시도 · 시군구 것 먼저, 그다음 조회수)와 판정 이유(reason)를 그대로 보여 준다. API 응답의 status 는 항상 done, error 는 None 이다.
 보정표는 구글 시트 '지원금 정리 시트'의 '보정' 탭(쓰는 값은 '값 목록' 탭). 코드로는 '누구나'인 서비스를 조회수 순으로 넣고, 사람이 원문을 읽고 받는 사람 · 나이 · 대상 · 가구 · 소득 · 신청할 곳을 채운 뒤 '정리함'을 체크한다.
 다 채우면 보정 탭을 CSV 로 내려받아 `api/app/rules/corrections.csv` 에 덮어쓴다 (모르는 값이 있으면 api 가 몇 번째 줄인지 알려 주고 멈춘다). 다음 서비스는 `api/scripts/sheet_rows.py --count 100 --out 다음.csv` 로 뽑아 시트에 행 추가.
 
@@ -39,7 +39,6 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 |---|---|---|
 | `/` 입력 (트리) | `GET /options` | 고를 수 있는 지역(시도 → 시군구) · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
 | `/results` 결과 (목록 \| 지도 탭 `?view=map`, 모르는 정보별 탭 `?only=`, 소득 구간 필터 `?inc=`) | `POST /results` | 고른 지역 · 전국 서비스를 받아 두고(store, 하루) 코드로 거른 뒤(1차) 보정표로 다시 걸러(2차) `job_id` · 결과(`searched` 1차 수 · `corrected` 보정표로 본 수 · `unchecked` 보정 전 수) (같은 상황 · 같은 보정표면 1시간 동안 같은 작업) |
-| `/results/part?job=` 결과 본문 | `GET /results/jobs/{job_id}` | 판정 결과 다시 보기 |
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 시군구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 보정표 조건(`checked` 보정표로 봤는지 · `memo`) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |

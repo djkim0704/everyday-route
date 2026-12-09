@@ -8,7 +8,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from api.app import correct, jobs, options, store  # noqa: E402
+from api.app import correct, jobs, options, search, store  # noqa: E402
 
 PROFILE = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []},
            "spouse": False, "kids": "none", "income": None, "housing": "own", "codes": []}
@@ -54,12 +54,8 @@ class Base(unittest.TestCase):
             w.writerows(rows)
         correct._loaded = None
 
-    def job(self, profile=PROFILE, picked=True):
-        """picked: LLM 이 '해당'을 전부 고른 것으로 둔다 (판정 결과를 그대로 보려고)"""
-        job = jobs.Job(profile, self.services)
-        if picked:
-            job.top = [{"id": i["id"], "why": ""} for i in job._yes()]
-        return job
+    def job(self, profile=PROFILE):
+        return jobs.Job(profile, self.services)
 
 
 class JobTest(Base):
@@ -143,27 +139,37 @@ class JobTest(Base):
         self.assertEqual(again.view()["corrected"], 1)
 
 
-class PickJobTest(Base):
-    def test_view_shows_only_picked_in_order_with_reason(self):
-        job = self.job(picked=False)
-        self.assertEqual((job.view()["status"], job.view()["items"]), ("running", []))   # 고르기 전엔 안 보여 줌
-        job.top = [{"id": "S003", "why": "월세 부담을 줄여요"}, {"id": "S001", "why": ""}, {"id": "없음", "why": "x"}]
-        items = job.view()["items"]
-        self.assertEqual([(i["id"], i["reason"]) for i in items][0], ("S003", "월세 부담을 줄여요"))
-        self.assertEqual([i["id"] for i in items], ["S003", "S001"])
+class ResultsJobTest(Base):
+    def test_view_shows_all_yes_in_search_order_with_original_reason(self):
+        self.services[:] = [_service(i) for i in range(40)]
+        for i, service in enumerate(self.services):
+            if i % 2:
+                service.update({"소관기관유형": "중앙행정기관", "소관기관코드": "국가", "조회수": 1000 + i})
+        self.services.reverse()   # 입력 순서와 다른 지역 우선 · 조회수 순서를 확인
+        conditions = {s["서비스ID"]: {"JA0110": 0, "JA0111": 120} for s in self.services}
+        self.table(row("S000", lo=65), row("S002", lo=19, hi=39))
+        with mock.patch.object(store, "conditions", conditions):
+            job = self.job()
+            expected = [s["서비스ID"] for s in search.run(PROFILE, self.services, conditions)
+                        if s["서비스ID"] != "S000"]
+        view = job.view()
+        self.assertEqual((view["status"], view["error"]), ("done", None))
+        self.assertEqual(len(view["items"]), 39)
+        self.assertEqual([i["id"] for i in view["items"]], expected)
+        for item in view["items"]:
+            self.assertEqual(item["reason"], job.verdicts[item["id"]]["reason"])
 
-    def test_choose_sets_done_or_error(self):
-        import asyncio
-        from api.app import pick
-        job = self.job(picked=False)
-        with mock.patch.object(pick, "top", mock.AsyncMock(return_value=[{"id": "S002", "why": "y"}])) as top:
-            asyncio.run(job.choose())
-        self.assertEqual((job.status, job.top), ("done", [{"id": "S002", "why": "y"}]))
-        self.assertIn("나 · 만 27세", top.call_args.args[0])                  # 상황에 고른 사람이 들어감
-        with mock.patch.object(pick, "top", mock.AsyncMock(side_effect=pick.PickError("한도"))):
-            asyncio.run(job.choose())
-        self.assertEqual(job.status, "error")
-        self.assertIn("한도", job.view()["error"])
+    def test_empty_results_are_done(self):
+        self.table(*(row(s["서비스ID"], lo=65) for s in self.services))
+        view = self.job().view()
+        self.assertEqual((view["status"], view["error"], view["items"]), ("done", None, []))
+
+    def test_start_returns_completed_job_and_reuses_it(self):
+        with mock.patch.object(jobs, "_jobs", {}), mock.patch.object(jobs, "_by_key", {}):
+            jid, job = jobs.start(PROFILE, self.services)
+            self.assertEqual((job.view()["status"], job.view()["error"]), ("done", None))
+            self.assertEqual(len(job.view()["items"]), 6)
+            self.assertEqual(jobs.start(PROFILE, self.services), (jid, job))
 
 
 class OtherTextTest(Base):

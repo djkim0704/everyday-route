@@ -4,29 +4,5 @@
 {% if data %}
 {% include "_results_body.html" %}
 {% if view == 'map' %}{% include "_map.html" %}{% endif %}
-<script>
-  // 판단이 끝날 때까지 1초마다 본문을 새로 받아 바꾼다
-  (function poll() {
-    var body = document.getElementById("body");
-    if (!body || !body.dataset.running) return;
-    setTimeout(function () {
-      var q = new URLSearchParams(location.search);   // 탭 · 필터(view · only · inc)를 그대로
-      q.set("job", body.dataset.job);
-      var url = "{% url 'results_part' %}?" + q;
-      fetch(url).then(function (r) {
-        if (r.status === 404) { location.reload(); return; }   // api 를 다시 켜서 작업이 사라짐 → 다시 시작
-        return r.text();
-      }).then(function (html) {
-        if (!html) return;
-        var box = document.createElement("div");
-        box.innerHTML = html;
-        var next = box.querySelector("#body");
-        if (next) { body.replaceWith(next); } else { body.insertAdjacentHTML("beforebegin", html); body.dataset.running = ""; }
-        if (next && !next.dataset.running && window.refreshMap) window.refreshMap();   // 판정이 끝나면 지도를 다시 채움
-        poll();
-      }).catch(function () { poll(); });
-    }, 1000);
-  })();
-</script>
 {% endif %}
 {% endblock %}

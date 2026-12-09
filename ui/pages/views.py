@@ -1,9 +1,9 @@
 """화면 연결만 한다: api 를 부르고 템플릿에 넘긴다.
 
 /  입력  →  /results  결과(목록 | 지도 탭)  →  /results/{id}  상세
-결과는 api 가 백그라운드로 판단하고, 화면은 /results/part 를 1초마다 불러 쌓인 결과로 바꾼다.
+결과는 api 가 작업을 만들 때 판정을 끝내고 돌려준다.
 결과에는 '해당'만 온다 (api jobs.view). 입력하지 않은 정보는 거르지 않으므로, 목록은 모르는 정보별 탭(?only=)과
-소득 구간 필터(?inc=)로 나눠 본다. 탭 · 필터는 주소에 두어 1초마다 다시 그려도 유지된다.
+소득 구간 필터(?inc=)로 나눠 본다. 탭 · 필터는 주소에 둔다.
 """
 import json
 from urllib.parse import urlencode
@@ -143,14 +143,13 @@ def _body(data, profile, view, q):
     return {
         "data": data, "view": view, "tags": _tags(data, profile, filters), "groups": groups,
         "tabs": tabs, "incomes": incomes, "shown": len(items),
-        "running": data["status"] == "running",
         "progress": round(100 * data["corrected"] / data["searched"]) if data["searched"] else 100,   # 보정표로 본 비율
     }
 
 
 def results(request):
     """POST: 입력한 상황을 세션(쿠키)에 저장하고 GET 으로 넘긴다.
-    GET: api 에 판단을 시작시키고(같은 상황이면 같은 작업) 지금까지 결과로 화면을 그린다 (?view=list|map)."""
+    GET: api 에 판정을 요청하고(같은 상황이면 같은 작업) 결과로 화면을 그린다 (?view=list|map)."""
     if request.method == "POST":
         request.session["profile"] = _from_form(request.POST)
         return redirect("results")
@@ -164,19 +163,6 @@ def results(request):
     if data:
         ctx.update(_body(data, profile, view, request.GET))
     return render(request, "results.html", ctx)
-
-
-def results_part(request):
-    """결과 본문만 (화면이 1초마다 부른다). 작업이 사라졌으면 404 → 화면이 새로고침해 다시 시작"""
-    profile = _profile(request)
-    job = request.GET.get("job", "")
-    if not profile or not job.isalnum():
-        raise Http404
-    view = "map" if request.GET.get("view") == "map" else "list"
-    data, err = api.call("GET", f"/results/jobs/{job}")
-    if err:
-        return render(request, "_error.html", {"error": err})
-    return render(request, "_results_body.html", {**_body(data, profile, view, request.GET), "error": data["error"]})
 
 
 def results_map(request):
