@@ -113,6 +113,29 @@ class JobTest(Base):
         self.assertEqual(again.view()["corrected"], 1)
 
 
+class PickJobTest(Base):
+    def test_view_shows_only_picked_in_order_with_reason(self):
+        job = self.job()
+        self.assertEqual(job.view()["status"], "running")                  # 판정 뒤 고르기 전
+        job.top = [{"id": "S003", "why": "월세 부담을 줄여요"}, {"id": "S001", "why": ""}, {"id": "없음", "why": "x"}]
+        items = job.view()["items"]
+        self.assertEqual([(i["id"], i["reason"]) for i in items][0], ("S003", "월세 부담을 줄여요"))
+        self.assertEqual([i["id"] for i in items], ["S003", "S001"])
+
+    def test_choose_sets_done_or_error(self):
+        import asyncio
+        from api.app import pick
+        job = self.job()
+        with mock.patch.object(pick, "top", mock.AsyncMock(return_value=[{"id": "S002", "why": "y"}])) as top:
+            asyncio.run(job.choose())
+        self.assertEqual((job.status, job.top), ("done", [{"id": "S002", "why": "y"}]))
+        self.assertIn("나 · 만 27세", top.call_args.args[0])                  # 상황에 고른 사람이 들어감
+        with mock.patch.object(pick, "top", mock.AsyncMock(side_effect=pick.PickError("한도"))):
+            asyncio.run(job.choose())
+        self.assertEqual(job.status, "error")
+        self.assertIn("한도", job.view()["error"])
+
+
 class PeopleJobTest(Base):
     def test_child_service_judged_for_matching_child(self):
         self.table(row("S000", who="자녀", hi=6))

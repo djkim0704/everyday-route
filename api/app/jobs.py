@@ -1,5 +1,5 @@
 """판정 작업: 1차로 거른 서비스를 보정표(correct.py, 사람이 구글 시트에 정리한 조건)로 judge.py 가 다시 거른다 (2차).
-LLM 을 부르지 않는다. 작업은 메모리에만 두고 id 로 찾는다 (상세 · 지도가 같은 결과를 보게).
+판정 뒤에 LLM(pick.py, Haiku)이 '해당' 중 꼭 필요한 것 TOP 30 을 골라 그것만 보여 준다 (판정은 LLM 이 하지 않음). 작업은 메모리에만 두고 id 로 찾는다 (상세 · 지도가 같은 결과를 보게).
 
 1. 1차 거르기(search.run): 지역 · 사용자구분 · 지원조건 코드로 넉넉하게 고른다
 2. 보정표에 정리된 서비스는 그 조건으로 판정한다 (2차). 받는 사람(for)에 맞는 사람마다 하고 가장 좋은 판정을 쓴다
@@ -9,19 +9,20 @@ LLM 을 부르지 않는다. 작업은 메모리에만 두고 id 로 찾는다 (
 
 같은 상황(profile)으로 1시간 안에 다시 오면 같은 작업을 돌려준다 (보정표 파일이 바뀌었으면 새로 판정).
 """
+import asyncio
 import hashlib
 import json
 import time
 import uuid
 
-from api.app import correct, judge, options, regions, search, store
+from api.app import correct, judge, options, pick, regions, search, store
 
 VERDICTS = (judge.YES_VERDICT, judge.NO_VERDICT)   # 화면(items · 지도)에는 해당만
 TTL = 60 * 60
 
 
 class Job:
-    """판정 한 번. 만들 때 바로 끝난다"""
+    """판정 한 번. 판정은 만들 때 끝나고, TOP 고르기(pick)는 running 으로 두고 choose() 가 한다"""
 
     def __init__(self, profile: dict, services: list[dict]):
         options.check(profile)
@@ -37,7 +38,21 @@ class Job:
                 self._judge(s, rec)
             else:
                 self._unchecked(s)
-        self.status = "done"
+        self.status = "running"
+        self.top: list[dict] | None = None   # pick 결과 [{id, why}] (None 이면 아직 · 고르지 않음)
+        self.error: str | None = None
+
+    async def choose(self) -> None:
+        """판정이 '해당'인 것 중 TOP 을 LLM 으로 고른다. 실패하면 error (다른 걸 대신 보여 주지 않음)"""
+        try:
+            self.top = await pick.top(_situation(self.profile, self.people()), self._yes())
+            self.status = "done"
+        except pick.PickError as e:
+            self.error, self.status = f"지원금을 고르지 못했어요: {e}", "error"
+
+    def _yes(self) -> list[dict]:
+        return [search.summary(s) for s in self.rows if self.verdicts[s["서비스ID"]]["verdict"] == judge.YES_VERDICT
+                and self.verdicts[s["서비스ID"]]["person"] is not None]
 
     def _judge(self, s: dict, rec: dict) -> None:
         """보정표 기록(rec = {for, lines, places, memo})으로 받는 사람마다 판정해 가장 좋은 것을 쓴다"""
@@ -97,9 +112,12 @@ class Job:
                 for d in v["depends"]:
                     depends[d] += 1
         items.sort(key=lambda i: not i["is_local"])
+        if self.top is not None:                        # LLM 이 고른 것만, 고른 순서로, 이유를 붙여
+            by_id = {i["id"]: i for i in items}
+            items = [{**by_id[t["id"]], "reason": t["why"] or by_id[t["id"]]["reason"]} for t in self.top if t["id"] in by_id]
         corrected = sum(1 for src in self.sources.values() if src["checked"])
         return {
-            "status": self.status, "error": None,
+            "status": self.status, "error": self.error, "picked": self.top is not None,
             "region": regions.get(self.profile["region"])["name"], "people": self.people(), "other_target": other,
             "searched": len(self.rows), "corrected": corrected, "unchecked": len(self.rows) - corrected,
             "counts": counts, "items": items,
@@ -119,6 +137,15 @@ class Job:
                 "checked": src["checked"], "memo": src["memo"], "lines": src["lines"],
                 "for": _labels(src["for"]) if src["for"] else None, "person": v["person"],
                 "steps": judge.explain(judge.context(self.profile, person), src["lines"]) if person else []}
+
+
+def _situation(profile: dict, people: list[str]) -> str:
+    """LLM 에 줄 사용자 상황: 고른 사람 · 지역 · 입력값 (코드는 이름으로)"""
+    text = json.dumps({k: v for k, v in profile.items() if v not in (None, [], "")}, ensure_ascii=False)
+    names = {**options.SELF_CODES, **options.CHILD_CODES, **options.HOUSE_CODES, **options.INCOME_LABELS}
+    for code, name in names.items():
+        text = text.replace(f'"{code}"', f'"{name}"')
+    return f"지역: {regions.get(profile['region'])['name']}\n찾는 사람: {', '.join(people)}\n입력: {text}"
 
 
 def _labels(for_: list[str]) -> str:
@@ -149,6 +176,10 @@ def start(profile: dict, services: list[dict]) -> tuple[str, Job]:
     if jid in _jobs:
         return jid, _jobs[jid]
     job = Job(profile, services)
+    try:
+        asyncio.get_running_loop().create_task(job.choose())   # 판정은 끝, TOP 고르기는 뒤에서 (화면은 running 동안 1초마다 다시 봄)
+    except RuntimeError:                                         # 이벤트 루프 밖(스크립트 · 동기 테스트)이면 고르지 않음
+        pass
     jid = uuid.uuid4().hex[:12]
     _jobs[jid], _by_key[key] = job, jid
     return jid, job

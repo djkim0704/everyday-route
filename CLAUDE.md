@@ -2,8 +2,8 @@
 
 사는 곳(시도 · 시군구) · 내 상황 → 정부 · 시도 · 시군구 공공서비스 중 받을 수 있는 것. 지역은 정부24 소관기관코드(`api/app/regions.json`). 구조와 주소는 README.md.
 
-- api(FastAPI 8001): `api/app/main.py` 주소만. 고를 것·입력 검사 `options.py`, 1차 거르기 `search.py`, 2차 보정표 `correct.py`, 판정 `judge.py`, 판정 작업 `jobs.py`(메모리), 상세 `detail.py`
-- 흐름: 1차 거르기(정부24 지원조건 코드, 넉넉하게) → 2차 거르기(보정표: 사람이 원문을 읽고 정리한 조건을 `judge.py` 가 판정). LLM 은 쓰지 않는다 (저장 · 해시도 없음)
+- api(FastAPI 8001): `api/app/main.py` 주소만. 고를 것·입력 검사 `options.py`, 1차 거르기 `search.py`, 2차 보정표 `correct.py`, 판정 `judge.py`, 판정 작업 `jobs.py`(메모리), TOP 고르기 `pick.py`, 상세 `detail.py`
+- 흐름: 1차 거르기(정부24 지원조건 코드, 넉넉하게) → 2차 거르기(보정표: 사람이 원문을 읽고 정리한 조건을 `judge.py` 가 판정) → '해당' 중 꼭 필요한 TOP 30 을 LLM(Haiku, `claude -p`, 이 맥의 Claude 로그인)이 골라 그것만 보여 준다. LLM 은 고르기 · 한 줄 이유만 하고 판정은 하지 않는다 (저장 · 해시 없음, 실패하면 오류로 보여 주고 대신하지 않음)
 - 보정표: 구글 시트 '지원금 정리 시트'의 '보정' 탭(쓰는 값은 '값 목록' 탭)을 CSV 로 내려받아 `api/app/rules/corrections.csv` 에 덮어쓴다. '정리함'을 체크한 줄만, 서비스ID 가 같은 서비스에만 쓴다. 보정표에 없는 서비스는 1차 결과 그대로(unchecked). 시트에 넣을 다음 서비스는 `api/scripts/sheet_rows.py`
 - 판정을 바꿀 때는 judge.py 를 고친다 (기준 값도 judge.py 상수). 보정표에 모르는 값이 있으면 건너뛰지 않고 멈춘다 (몇 번째 줄인지 알려 줌)
 - ui(Django 8000, DB 없음): `ui/pages/views.py` 는 api 를 부르고 템플릿에 넘기기만
