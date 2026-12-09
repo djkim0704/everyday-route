@@ -28,8 +28,9 @@ class Job:
         options.check(profile)
         self.profile = profile
         table = correct.all_records()
-        # services: store.load(지역) 이 받아 둔 것. 보정표에서 '뺌'인 것은 1차 결과에서도 뺀다
-        self.rows = [s for s in search.run(profile, services, store.conditions)
+        # services: store.load(지역) 이 받아 둔 것. 보정표 '남김'은 지원유형과 상관없이 살리고, '뺌'은 1차 결과에서도 뺀다
+        keep = frozenset(sid for sid, rec in table.items() if rec.get("keep"))
+        self.rows = [s for s in search.run(profile, services, store.conditions, keep)
                      if not table.get(s["서비스ID"], {}).get("drop")]
         self.started = time.monotonic()
         self.verdicts: dict[str, dict] = {}

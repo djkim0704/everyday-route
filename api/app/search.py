@@ -82,8 +82,9 @@ def is_local(s):
     return s.get("소관기관유형") not in NATIONAL
 
 
-def run(me: dict, services: list[dict], conds: dict) -> list[dict]:
-    """조건에 맞는 서비스만 (me = profile), 시도 · 시군구 것 먼저 그다음 조회수 순"""
+def run(me: dict, services: list[dict], conds: dict, keep: frozenset = frozenset()) -> list[dict]:
+    """조건에 맞는 서비스만 (me = profile), 시도 · 시군구 것 먼저 그다음 조회수 순.
+    keep: 보정표에서 '남김'인 서비스ID — 지원유형이 현금이 아니어도 통과 (정부24 유형 표시가 틀린 현금 지원)"""
     persons = [p for group in people(me).values() for p in group]
     house = house_codes(me)
     codes = house["yes"].union(*(p["codes"] for p in persons))
@@ -92,7 +93,7 @@ def run(me: dict, services: list[dict], conds: dict) -> list[dict]:
     out = []
     for s in services:
         c = conds.get(s["서비스ID"])
-        if c and _region_ok(s, region) and _user_type_ok(s) and _cash_ok(s) and _cond_ok(c, me, persons, codes, known):
+        if c and _region_ok(s, region) and _user_type_ok(s) and (_cash_ok(s) or s["서비스ID"] in keep) and _cond_ok(c, me, persons, codes, known):
             out.append(s)
     # 시도 · 시군구 서비스를 먼저, 그다음 조회수 순
     out.sort(key=lambda s: (not is_local(s), -(s.get("조회수") or 0)))

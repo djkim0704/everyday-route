@@ -13,7 +13,7 @@ from api.app import correct, jobs, options, store  # noqa: E402
 PROFILE = {"region": "3040000", "targets": ["self"], "me": {"age": 27, "sex": "M", "codes": []},
            "spouse": False, "kids": "none", "income": None, "housing": "own", "codes": []}
 HEAD = ["서비스ID", "서비스명", "받는 사람", "나이 최소", "나이 최대", "대상", "가구", "소득 상한 (중위 %)",
-        "그 밖의 조건", "신청할 곳", "정리함", "뺌", "메모"]
+        "그 밖의 조건", "신청할 곳", "정리함", "뺌", "남김", "메모"]
 
 
 def _service(i):
@@ -25,7 +25,7 @@ def _service(i):
 def row(sid, checked=True, **cols):
     """보정표 한 줄. cols 는 칸 이름 대신 짧은 이름: who · lo · hi · target · house · income · other · places"""
     names = {"who": "받는 사람", "lo": "나이 최소", "hi": "나이 최대", "target": "대상", "house": "가구",
-             "income": "소득 상한 (중위 %)", "other": "그 밖의 조건", "places": "신청할 곳", "drop": "뺌"}
+             "income": "소득 상한 (중위 %)", "other": "그 밖의 조건", "places": "신청할 곳", "drop": "뺌", "keep": "남김"}
     out = {h: "" for h in HEAD}
     out.update({"서비스ID": sid, "정리함": "TRUE" if checked else "FALSE"})
     out.update({names[k]: str(v) for k, v in cols.items()})
@@ -83,6 +83,13 @@ class JobTest(Base):
         v = self.job().view()
         self.assertEqual((v["searched"], v["corrected"]), (4, 0))
         self.assertNotIn("S000", {i["id"] for i in v["items"]})
+
+    def test_keep_rows_pass_non_cash_type(self):
+        """지원유형이 현금이 아니면 1차에서 빠지지만, '남김'에 체크하면 살아난다"""
+        self.services[0]["지원유형"] = self.services[1]["지원유형"] = "이용권"
+        self.table(row("S001", False, keep="TRUE"))
+        ids = {i["id"] for i in self.job().view()["items"]}
+        self.assertEqual(("S000" in ids, "S001" in ids), (False, True))
 
     def test_any_of_target_house_income(self):
         """대상 · 가구 · 소득은 하나라도 맞으면 (또는)"""

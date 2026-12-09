@@ -21,7 +21,7 @@ class ToRecordTest(unittest.TestCase):
         self.assertEqual((other["text"], other["conds"]), ("국민연금 수급자", []))
 
     def test_empty_row_is_open(self):
-        self.assertEqual(correct.to_record({}, 2), {"for": ["self"], "lines": [], "places": [], "memo": "", "drop": False})
+        self.assertEqual(correct.to_record({}, 2), {"for": ["self"], "lines": [], "places": [], "memo": "", "drop": False, "keep": False})
 
     def test_several_recipients(self):
         self.assertEqual(correct.to_record({"받는 사람": "나, 부모님, 나"}, 2)["for"], ["self", "parent"])
