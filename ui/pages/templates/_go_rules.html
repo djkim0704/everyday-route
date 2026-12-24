@@ -1,0 +1,113 @@
+{# 장소 관리와 지도 화면이 같이 쓰는 저장 형식, 시각 판정, 화면 도우미 #}
+  const key = "go-rules";
+  const days = {Mon: "월", Tue: "화", Wed: "수", Thu: "목", Fri: "금", Sat: "토", Sun: "일"};
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+  function seoulNow() {
+    const now = Object.fromEntries(clock.formatToParts(new Date()).map(p => [p.type, p.value]));
+    return {date: now.year + "-" + now.month + "-" + now.day, weekday: now.weekday,
+      time: now.hour + ":" + now.minute};
+  }
+
+  function dateValue(date) {
+    if (typeof date !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const value = new Date(date + "T00:00:00Z");
+    return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === date ? value : null;
+  }
+
+  function minutes(time) {
+    const [hour, minute] = time.split(":").map(Number);
+    return hour * 60 + minute;
+  }
+
+  const departure = rule => Object.hasOwn(rule, "at") ? rule.at : rule.from;
+
+  function timeLabel(time) {
+    const hour = Number(time.slice(0, 2));
+    return (hour < 12 ? "오전 " : "오후 ") + (hour % 12 || 12) + ":" + time.slice(3);
+  }
+
+  function dateOrder(a, b) {
+    return a.date.localeCompare(b.date) || departure(a).localeCompare(departure(b));
+  }
+
+  function upcomingRules(rules, now, includeLastNight = false) {
+    const dated = rules.filter(r => r.date >= now.date || (includeLastNight && r.date &&
+      dateValue(r.date).getTime() === dateValue(now.date).getTime() - 86400000 &&
+      minutes(departure(r)) + 30 >= 1440 + minutes(now.time))).sort(dateOrder);
+    return [...dated, ...rules.filter(r => r.days)];
+  }
+
+  function validPlace(p) {
+    return p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      && p.lat >= 33 && p.lat <= 39 && p.lng >= 124 && p.lng <= 132;
+  }
+
+  function validRule(r) {
+    const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    return r && typeof r.name === "string" && r.name.trim() && validPlace(r.start) && validPlace(r.end)
+      && Object.hasOwn(r, "days") !== Object.hasOwn(r, "date")
+      && (Object.hasOwn(r, "date") ? dateValue(r.date)
+        : Array.isArray(r.days) && r.days.length && r.days.every(day => Object.hasOwn(days, day)))
+      && typeof departure(r) === "string" && time.test(departure(r));
+  }
+
+  function readRules() {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(saved) ? saved.filter(validRule) : [];
+  }
+
+  function matchingRule(rules, now) {
+    const day = dateValue(now.date).getTime();
+    const current = minutes(now.time);
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const candidates = [];
+    for (const offset of [-1, 0, 1]) {
+      const date = new Date(day + offset * 86400000);
+      const key = date.toISOString().slice(0, 10), weekday = names[date.getUTCDay()];
+      for (const rule of rules) {
+        if (rule.date ? rule.date !== key : !rule.days.includes(weekday)) continue;
+        const at = minutes(departure(rule)) + offset * 1440;
+        if (Math.abs(at - current) <= 30) candidates.push({rule, at});
+      }
+    }
+    candidates.sort((a, b) => Number(Boolean(b.rule.date)) - Number(Boolean(a.rule.date))
+      || Math.abs(a.at - current) - Math.abs(b.at - current) || b.at - a.at);
+    return candidates[0]?.rule;
+  }
+
+  function postData(url, body) {
+    return getData(url, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value},
+      body: JSON.stringify(body)
+    });
+  }
+
+  const point = p => ({lat: p.lat, lng: p.lng});
+
+  function add(parent, tag, value) {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    parent.append(el);
+    return el;
+  }
+
+  function button(parent, label, click, style = "go-button") {
+    const el = add(parent, "button", label);
+    el.type = "button";
+    el.className = style;
+    el.addEventListener("click", click);
+    return el;
+  }
+
+  async function getData(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.error) {
+      throw new Error(data?.error || "정보를 받지 못했어요. 다시 시도해 주세요.");
+    }
+    return data;
+  }
+

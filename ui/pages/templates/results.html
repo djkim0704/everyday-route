@@ -1,8 +1,0 @@
-{% extends "base.html" %}
-{% block content %}
-<div class="top"><a class="back" href="{% url 'index' %}">‹</a><h1>찾은 지원금</h1></div>
-{% if data %}
-{% include "_results_body.html" %}
-{% if view == 'map' %}{% include "_map.html" %}{% endif %}
-{% endif %}
-{% endblock %}

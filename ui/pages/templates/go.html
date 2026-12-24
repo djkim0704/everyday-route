@@ -1,0 +1,420 @@
+{% extends "base.html" %}
+{% block title %}자주 가는 길{% endblock %}
+{% block content %}
+<main class="go go-manage">
+  <header class="go-heading">
+    <a class="go-button" href="{% url 'home' %}">‹ 지도</a>
+    <h1>자주 가는 곳</h1>
+  </header>
+  <section class="go-panel" aria-labelledby="saved-title">
+    <h2 id="saved-title">등록한 곳</h2>
+    <p id="no-rules">등록한 곳이 없어요.</p>
+    <ul id="rule-list"></ul>
+    <button id="clear-rules" class="go-button go-danger" type="button" hidden>전부 지우기</button>
+  </section>
+
+  <section class="go-panel" aria-labelledby="add-title">
+  <h2 id="add-title">가는 곳 등록</h2>
+  <form id="go-form">
+    {% csrf_token %}
+    <div class="go-speech">
+      <h3><label for="speech">말로 적기</label></h3>
+      <div class="row">
+        <input class="input" id="speech" maxlength="200" placeholder="예: 다음 주 수요일 3시 치과" aria-describedby="speech-note">
+        <button id="parse" class="go-button" type="button">읽기</button>
+      </div>
+      <p id="speech-note" class="go-note">적은 문장은 OpenAI로 보내요.</p>
+      <p id="parse-status" role="status"></p>
+    </div>
+    <h3>직접 입력</h3>
+    <div>
+      <label class="label" for="rule-name">이름</label>
+      <input class="input" id="rule-name" placeholder="예: 회사" maxlength="50" required>
+    </div>
+
+    <div data-place="start">
+      <label class="label" for="start-search">출발지</label>
+      <div class="row">
+        <input class="input" id="start-search" maxlength="100">
+        <button class="go-button" type="button">검색</button>
+      </div>
+      <p class="place-status" aria-live="polite"></p>
+      <ul class="place-list"></ul>
+    </div>
+    <div data-place="end">
+      <label class="label" for="end-search">도착지</label>
+      <div class="row">
+        <input class="input" id="end-search" maxlength="100">
+        <button class="go-button" type="button">검색</button>
+      </div>
+      <p class="place-status" aria-live="polite"></p>
+      <ul class="place-list"></ul>
+    </div>
+
+    <fieldset>
+      <legend class="label">일정 유형</legend>
+      <div class="chips go-rule-types">
+        <label class="chip"><input type="radio" name="schedule" value="weekly" checked><span>요일 반복</span></label>
+        <label class="chip"><input type="radio" name="schedule" value="date"><span>날짜 하루</span></label>
+      </div>
+    </fieldset>
+    <fieldset id="rule-days">
+      <legend class="label">요일</legend>
+      <div class="day-presets" aria-label="요일 한 번에 고르기">
+        <button type="button" class="go-button" data-days="Mon Tue Wed Thu Fri">평일</button>
+        <button type="button" class="go-button" data-days="Sat Sun">주말</button>
+        <button type="button" class="go-button" data-days="Mon Tue Wed Thu Fri Sat Sun">매일</button>
+      </div>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" name="day" value="Mon"><span>월</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Tue"><span>화</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Wed"><span>수</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Thu"><span>목</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Fri"><span>금</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Sat"><span>토</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Sun"><span>일</span></label>
+      </div>
+    </fieldset>
+    <fieldset id="rule-date-field" hidden disabled>
+      <legend class="label">날짜</legend>
+      <div class="go-times">
+        <div><label class="label" for="rule-month">월</label><select class="input" id="rule-month">
+          <option value="">월 선택</option>
+        </select></div>
+        <div><label class="label" for="rule-day">일</label><select class="input" id="rule-day" disabled>
+          <option value="">일 선택</option>
+        </select></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="label">보통 언제 출발하세요?</legend>
+      <div class="go-times">
+        <div><label class="label" for="rule-hour">시</label><select id="rule-hour" class="input" required>
+          <option value="">시 선택</option>
+          {% for h, period, display in hours %}<option value="{{ h|stringformat:'02d' }}">{{ period }} {{ display }}시</option>{% endfor %}
+        </select></div>
+        <div><label class="label" for="rule-minute">분</label><select id="rule-minute" class="input" required>
+          <option value="">분 선택</option>
+          {% for m in minutes %}<option value="{{ m|stringformat:'02d' }}">{{ m|stringformat:'02d' }}분</option>{% endfor %}
+        </select></div>
+      </div>
+    </fieldset>
+    <p id="save-status" aria-live="polite"></p>
+    <button class="go-button go-primary" type="submit">저장</button>
+    <a id="open-map" class="go-button" href="{% url 'home' %}" hidden>지도로 돌아가기</a>
+  </form>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  {% include "_go_rules.html" %}
+  const form = $("go-form");
+  const picked = {}, findPlace = {};
+  let arrival = null, timeEdited = false, calculation = 0, edits = 0;
+  let rules = [];
+  try {
+    rules = readRules();
+  } catch {
+    $("save-status").textContent = "저장한 장소를 읽지 못했어요.";
+  }
+
+  for (const box of document.querySelectorAll("[data-place]")) {
+    const kind = box.dataset.place;
+    const input = box.querySelector("input");
+    const status = box.querySelector(".place-status");
+    const results = box.querySelector("ul");
+    let searchId = 0;
+
+    function clear() {
+      searchId++;
+      delete picked[kind];
+      calculation++;
+      results.replaceChildren();
+      status.textContent = "";
+    }
+
+    async function search() {
+      clear();
+      const id = searchId;
+      const query = input.value.trim();
+      if (!query) {
+        status.textContent = "검색할 장소를 입력해 주세요.";
+        return;
+      }
+      status.textContent = "장소를 찾는 중이에요.";
+      try {
+        const data = await getData("{% url 'go_places' %}?" + new URLSearchParams({q: query}));
+        if (id !== searchId) return;
+        const places = data.places.filter(validPlace);
+        status.textContent = places.length ? "목록에서 장소를 골라 주세요." : "검색된 장소가 없어요.";
+        for (const p of places) {
+          const label = p.address ? p.name + " · " + p.address : p.name;
+          button(add(results, "li", ""), label, () => {
+            edits++;
+            picked[kind] = {name: p.name, lat: p.lat, lng: p.lng};
+            input.value = p.name;
+            status.textContent = "선택한 장소 · " + label;
+            results.replaceChildren();
+            estimateDeparture();
+          });
+        }
+      } catch (err) {
+        if (id === searchId) status.textContent = err.message;
+      }
+    }
+
+    findPlace[kind] = search;
+    input.addEventListener("input", () => {
+      const hadPlace = Boolean(picked[kind]);
+      clear();
+      if (hadPlace) estimateDeparture();
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        search();
+      }
+    });
+    box.querySelector("button").addEventListener("click", search);
+    form.addEventListener("reset", clear);
+  }
+
+  const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+  function dateLabel(date, today) {
+    const [year, month, day] = date.split("-");
+    const prefix = date.slice(0, 4) === today.slice(0, 4) ? "" : year + "년 ";
+    return prefix + Number(month) + "월 " + Number(day) + "일 (" + weekdays[dateValue(date).getUTCDay()] + ")";
+  }
+
+  function showRules() {
+    $("no-rules").hidden = rules.length > 0;
+    $("clear-rules").hidden = !rules.length;
+    const list = $("rule-list");
+    list.replaceChildren();
+    const today = seoulNow().date;
+    const past = rules.filter(r => r.date && r.date < today).sort((a, b) => dateOrder(b, a));
+    for (const rule of [...upcomingRules(rules, {date: today}), ...past]) {
+      const row = add(list, "li", "");
+      const info = add(row, "div", "");
+      add(info, "strong", rule.name);
+      add(info, "p", rule.start.name + " → " + rule.end.name);
+      const when = rule.date ? dateLabel(rule.date, today) : rule.days.map(day => days[day]).join("·");
+      add(info, "p", when + " " + timeLabel(departure(rule)) + " 출발");
+      if (rule.date && rule.date < today) add(info, "p", "지난 일정");
+      button(row, "삭제", () => saveRules(rules.filter(r => r !== rule), "등록한 곳을 지웠어요."),
+        "go-button go-danger").setAttribute("aria-label", rule.name + " 삭제");
+    }
+  }
+
+  function saveRules(next, message) {
+    try {
+      if (next.length) localStorage.setItem(key, JSON.stringify(next));
+      else localStorage.removeItem(key);
+    } catch {
+      $("save-status").textContent = "이 기기의 저장 공간을 사용할 수 없어요.";
+      return false;
+    }
+    rules = next;
+    $("save-status").textContent = message;
+    showRules();
+    return true;
+  }
+
+  for (const preset of form.querySelectorAll("[data-days]")) {
+    preset.addEventListener("click", () => {
+      const chosen = preset.dataset.days.split(" ");
+      for (const day of form.querySelectorAll("[name=day]")) day.checked = chosen.includes(day.value);
+    });
+  }
+
+  const monthInput = $("rule-month"), dayInput = $("rule-day");
+  let optionsDate;
+
+  function syncDays(today = seoulNow().date) {
+    const previous = dayInput.value, month = monthInput.value;
+    dayInput.options.length = 1;
+    dayInput.disabled = !month || $("rule-date-field").disabled;
+    if (!month) return;
+    const date = dateValue(month + "-01");
+    for (; date.toISOString().slice(0, 7) === month; date.setUTCDate(date.getUTCDate() + 1)) {
+      const iso = date.toISOString().slice(0, 10);
+      if (iso < today) continue;
+      dayInput.add(new Option(date.getUTCDate() + "일 (" + weekdays[date.getUTCDay()] + ")", iso.slice(8)));
+    }
+    dayInput.value = [...dayInput.options].some(option => option.value === previous) ? previous : "";
+  }
+
+  function syncSchedule() {
+    const oneDay = form.elements.schedule.value === "date";
+    $("rule-days").hidden = $("rule-days").disabled = oneDay;
+    $("rule-date-field").hidden = $("rule-date-field").disabled = !oneDay;
+    monthInput.required = dayInput.required = oneDay;
+    const today = seoulNow().date;
+    if (today !== optionsDate) {
+      optionsDate = today;
+      const previous = monthInput.value;
+      const date = dateValue(today);
+      date.setUTCDate(1);
+      monthInput.options.length = 1;
+      for (let i = 0; i < 13; i++, date.setUTCMonth(date.getUTCMonth() + 1)) {
+        const value = date.toISOString().slice(0, 7);
+        monthInput.add(new Option(date.getUTCFullYear() + "년 " + (date.getUTCMonth() + 1) + "월", value));
+      }
+      monthInput.value = [...monthInput.options].some(option => option.value === previous) ? previous : "";
+    }
+    syncDays(today);
+  }
+
+  form.addEventListener("input", event => {
+    $("save-status").textContent = "";
+    if (event.target.id !== "speech") edits++;
+    if (event.target.id === "rule-hour" || event.target.id === "rule-minute") {
+      timeEdited = true;
+      calculation++;
+      if (arrival) $("parse-status").textContent = "직접 고른 출발 시각을 사용해요.";
+    }
+  });
+  for (const radio of form.elements.schedule) radio.addEventListener("change", syncSchedule);
+  monthInput.addEventListener("change", syncSchedule);
+  for (const field of [monthInput, dayInput]) field.addEventListener("focus", () => {
+    if (optionsDate !== seoulNow().date) syncSchedule();
+  });
+  form.addEventListener("reset", () => queueMicrotask(syncSchedule));
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const rule = {name: $("rule-name").value.trim(), start: picked.start, end: picked.end,
+      at: $("rule-hour").value + ":" + $("rule-minute").value};
+    const oneDay = form.elements.schedule.value === "date";
+    if (oneDay) rule.date = monthInput.value + "-" + dayInput.value;
+    else rule.days = [...form.querySelectorAll("[name=day]:checked")].map(el => el.value);
+    const now = seoulNow();
+    let error = "";
+    if (!rule.name) error = "가는 곳의 이름을 입력해 주세요.";
+    else if (!rule.start || !rule.end) error = "출발지와 도착지를 검색 결과에서 골라 주세요.";
+    else if (!oneDay && !rule.days.length) error = "요일을 하나 이상 골라 주세요.";
+    else if (rule.at === ":") error = "출발 시각을 골라 주세요.";
+    else if (oneDay && !dateValue(rule.date)) error = "일정 날짜를 골라 주세요.";
+    else if (oneDay && rule.date < now.date) error = "지난 날짜는 등록할 수 없어요.";
+    else if (oneDay && rule.date === now.date && minutes(rule.at) + 30 < minutes(now.time)) error = "오늘 출발 시각이 30분 넘게 지났어요.";
+    if (error) {
+      $("save-status").textContent = error;
+      return;
+    }
+    if (saveRules([...rules, rule], "이 기기에 저장했어요.")) {
+      edits++;
+      form.reset();
+      arrival = null;
+      timeEdited = false;
+      $("parse-status").textContent = "";
+      syncSchedule();
+      $("open-map").hidden = false;
+      $("open-map").focus();
+    }
+  });
+
+  function fillTime(total) {
+    $("rule-hour").value = total === null ? "" : String(Math.floor(total / 60)).padStart(2, "0");
+    $("rule-minute").value = total === null ? "" : String(Math.floor(total % 60 / 5) * 5).padStart(2, "0");
+  }
+
+  async function estimateDeparture() {
+    const id = ++calculation;
+    if (!arrival || timeEdited) return;
+    fillTime(null);
+    if (!picked.start || !picked.end) {
+      $("parse-status").textContent = "출발지와 도착지를 고르면 출발 시각을 계산해요.";
+      return;
+    }
+    const arriveAt = arrival;
+    $("parse-status").textContent = "출발 시각을 계산하는 중이에요.";
+    try {
+      const data = await postData("{% url 'go_route' %}", {start: point(picked.start), end: point(picked.end)});
+      if (id !== calculation) return;
+      const length = data.routes[0]?.minutes;
+      const leaveAt = minutes(arriveAt) - length - 10;
+      if (!Number.isFinite(length) || leaveAt < 0) throw new Error();
+      fillTime(leaveAt);
+      $("parse-status").textContent = timeLabel(arriveAt) + " 도착 기준 · 약 " + length
+        + "분 걸려요. 출발 시각은 바꿀 수 있어요.";
+    } catch {
+      if (id === calculation) $("parse-status").textContent = "출발 시각을 직접 골라 주세요.";
+    }
+  }
+
+  $("parse").addEventListener("click", async () => {
+    const text = $("speech").value.trim();
+    if (!text) {
+      $("parse-status").textContent = "읽을 일정을 적어 주세요.";
+      return;
+    }
+    const revision = edits;
+    $("parse").disabled = true;
+    $("parse-status").textContent = "일정을 읽는 중이에요.";
+    try {
+      const data = await postData("{% url 'go_parse' %}", {text});
+      if (revision !== edits || text !== $("speech").value.trim()) {
+        $("parse-status").textContent = "입력이 바뀌었어요. 다시 읽어 주세요.";
+        return;
+      }
+      if (data.place === null && data.start === null && data.date === null && data.time === null && !data.days.length) {
+        $("parse-status").textContent = "일정을 찾지 못했어요. 장소나 날짜를 넣어 다시 적어 주세요.";
+        return;
+      }
+      form.reset();
+      $("speech").value = text;
+      arrival = data.kind === "arrive" ? data.time : null;
+      timeEdited = false;
+      form.elements.schedule.value = data.date ? "date" : "weekly";
+      syncSchedule();
+      let chooseDate = false;
+      if (data.date) {
+        monthInput.value = data.date.slice(0, 7);
+        syncDays();
+        dayInput.value = data.date.slice(8);
+        chooseDate = !monthInput.value || !dayInput.value;
+        if (chooseDate) {
+          monthInput.value = "";
+          syncDays();
+        }
+      }
+      for (const day of form.querySelectorAll("[name=day]")) day.checked = data.days.includes(day.value);
+      $("rule-name").value = (data.place || "").slice(0, 50);
+      $("start-search").value = data.start || "";
+      $("end-search").value = data.place || "";
+      if (data.start) findPlace.start();
+      if (data.place) findPlace.end();
+      if (data.kind === "depart") fillTime(minutes(data.time));
+      const missing = [];
+      if (!data.place) missing.push("이름");
+      if (!data.date && !data.days.length) missing.push("요일 또는 날짜");
+      if (!data.time) missing.push("출발 시각");
+      let placeHint = "출발지와 도착지를 검색해 주세요.";
+      if (data.start && data.place) placeHint = "출발지와 도착지를 검색 결과에서 골라 주세요.";
+      else if (data.start) placeHint = "출발지는 검색 결과에서 골라 주세요. 도착지는 검색해 주세요.";
+      else if (data.place) placeHint = "도착지는 검색 결과에서 골라 주세요. 출발지는 검색해 주세요.";
+      $("parse-status").textContent = placeHint
+        + (missing.length ? " " + missing.join(" · ") + "도 채워 주세요." : "")
+        + (chooseDate ? " 선택할 수 있는 범위에서 날짜를 직접 골라 주세요." : "");
+    } catch (error) {
+      $("parse-status").textContent = error.message;
+    } finally {
+      $("parse").disabled = false;
+    }
+  });
+
+  $("speech").addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    $("parse").click();
+  });
+
+  $("clear-rules").addEventListener("click", () => {
+    if (window.confirm("이 기기에 등록한 곳을 모두 지울까요?")) saveRules([], "등록한 곳을 모두 지웠어요.");
+  });
+  syncSchedule();
+  showRules();
+})();
+</script>
+{% endblock %}

@@ -12,7 +12,7 @@ def call(method: str, path: str, timeout: float = 10, **kw):
     try:
         r = httpx.request(method, f"{settings.API_BASE}{path}", timeout=timeout, **kw)
     except httpx.TimeoutException:
-        return None, "판단이 너무 오래 걸려서 중단했어요. 잠시 뒤 다시 시도해 주세요."
+        return None, "요청이 너무 오래 걸려서 중단했어요. 잠시 뒤 다시 시도해 주세요."
     except httpx.HTTPError:
         return None, "api 서버에 연결하지 못했어요. api 가 켜져 있는지 확인해 주세요."
     if r.status_code == 404:
