@@ -171,4 +171,8 @@ class TransitTest(unittest.TestCase):
             r = self.client.get("/places", params={"q": " 서울역 "})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json(), {"places": [{"name": "서울역", "address": "서울", **START}] * 5})
-            search.assert_called_once_with("서울역", size=5)
+            search.assert_called_once_with("서울역")
+
+    def test_unknown_api_address_has_error_shape(self):
+        response = self.client.get("/not-found")
+        self.assertEqual((response.status_code, list(response.json())), (404, ["error"]))

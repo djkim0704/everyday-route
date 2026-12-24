@@ -25,7 +25,7 @@ up() {
       python manage.py runserver 8000 >"../$RUN/ui.log" 2>&1 &)
     echo "ui 띄움 (8000)"
   else echo "ui 이미 켜져 있음 (8000)"; fi
-  wait_ok http://127.0.0.1:8001/options api && wait_ok http://127.0.0.1:8000/ ui
+  wait_ok http://127.0.0.1:8001/openapi.json api && wait_ok http://127.0.0.1:8000/ ui
   echo "화면 http://127.0.0.1:8000 · API 문서 http://127.0.0.1:8001/docs"
 }
 
@@ -36,7 +36,7 @@ down() {
 }
 
 status() {
-  for pair in "api 8001 /options" "ui 8000 /"; do
+  for pair in "api 8001 /openapi.json" "ui 8000 /"; do
     set -- $pair
     if curl -sf -m 2 "http://127.0.0.1:$2$3" >/dev/null; then echo "$1 ($2) 켜짐"; else echo "$1 ($2) 꺼짐"; fi
   done

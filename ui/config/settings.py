@@ -1,4 +1,4 @@
-"""지원금 찾기 ui (Django) 설정. DB 없이 api 만 부른다."""
+"""자주 가는 길 ui (Django) 설정. DB 없이 api 만 부른다."""
 import os
 from pathlib import Path
 
@@ -12,7 +12,6 @@ INSTALLED_APPS = ["django.contrib.staticfiles"]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -28,7 +27,6 @@ TEMPLATES = [{
 }]
 
 DATABASES = {}
-SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"   # 입력한 상황은 쿠키에만
 
 LANGUAGE_CODE = "ko-kr"
 TIME_ZONE = "Asia/Seoul"

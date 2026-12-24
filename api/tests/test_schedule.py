@@ -31,7 +31,7 @@ class ScheduleTest(unittest.TestCase):
 
     def test_stdin_and_environment(self):
         with patch.dict("os.environ", {"PATH": "/bin", "HOME": "/home/test", "CODEX_HOME": "/auth",
-                                      "KAKAO_REST_KEY": "hidden", "DATA_GO_KR_KEY": "hidden"}, clear=True), \
+                                      "KAKAO_REST_KEY": "hidden", "OTHER_API_KEY": "hidden"}, clear=True), \
                 patch.object(schedule.subprocess, "Popen") as popen:
             proc = popen.return_value.__enter__.return_value
             proc.returncode = 0
