@@ -14,6 +14,7 @@
 | 장소 등록 · 관리 | GET `/go` | — | 브라우저 기기 저장 |
 | 장소 이름 검색 | GET `/go/places?q=` | GET `/places?q=` | 카카오 로컬 키워드 검색 (최대 5개) |
 | 대중교통 경로 조회 | POST `/go/route` | POST `/routes` | 카카오맵 대중교통 경로 (전체 · 버스만 · 지하철만 각각 빠른 3개, 중복 제외 최대 9개) |
+| 도보 경로 조회 | POST `/go/walk` | POST `/routes/walk` | 카카오맵 도보 경로 |
 | 지하철 첫 열차 도착 | POST `/go/arrivals` | POST `/arrivals` | 서울시 지하철 실시간 도착정보 (OA-12764) |
 | 말로 적은 일정 읽기 | POST `/go/parse` | POST `/schedules/parse` | 로컬 Codex CLI → OpenAI |
 
@@ -31,13 +32,13 @@ API 오류는 `{"error": "메시지"}`로 응답한다. API 상태 확인은 GET
 
 ## 폴더
 
-- `api/app/`에 FastAPI 주소(`main.py`), 장소 검색(`places.py`), 대중교통 경로(`transit.py`), 서울 지하철 도착(`arrivals.py`), 일정 읽기(`schedule.py`)를 둔다.
+- `api/app/`에 FastAPI 주소(`main.py`), 장소 검색(`places.py`), 대중교통 경로(`transit.py`), 도보 경로(`walk.py`), 서울 지하철 도착(`arrivals.py`), 일정 읽기(`schedule.py`)를 둔다.
 - `api/tests/`에 외부 호출을 흉내 내는 테스트를 둔다.
 - `ui/config/`에 Django 설정을 둔다. `ui/pages/`에서 API를 연결하고 지도·등록 화면을 렌더링한다.
 
 ## 실행
 
-`.env`에 `KAKAO_REST_KEY`(장소 검색·대중교통 경로)와 `KAKAO_JS_KEY`(지도 화면)를 설정한다. 지하철 실시간에는 선택 사항인 `SEOUL_SUBWAY_KEY`를 쓴다. 없으면 서울역만 샘플 키로 조회한다. 지도 JS 키에는 카카오 콘솔에서 사용하는 Web 도메인(예: `http://localhost:8000`)을 등록한다.
+`.env`에 `KAKAO_REST_KEY`(장소 검색·대중교통 경로·도보 경로)와 `KAKAO_JS_KEY`(지도 화면)를 설정한다. 지하철 실시간에는 선택 사항인 `SEOUL_SUBWAY_KEY`를 쓴다. 없으면 서울역만 샘플 키로 조회한다. 지도 JS 키에는 카카오 콘솔에서 사용하는 Web 도메인(예: `http://localhost:8000`)을 등록한다.
 
 ```sh
 ./dev.sh up
