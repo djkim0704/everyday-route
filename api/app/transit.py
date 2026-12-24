@@ -26,6 +26,11 @@ class BadRoute(ValueError):
     """출발지나 도착지를 다시 골라야 하는 요청."""
 
 
+def trusted_url(url) -> str | None:
+    """카카오맵 https 주소만 남긴다."""
+    return url if isinstance(url, str) and url.startswith("https://map.kakao.com/") else None
+
+
 def _points(step: dict) -> list:
     """단계 선이 없거나 좌표가 잘못됐으면 그 단계의 선만 빼고 안내는 남긴다."""
     path = step.get("path")
@@ -50,8 +55,13 @@ def _step(step: dict, night: bool) -> dict | None:
     if kind == "BUS" and not names:
         return None
     stops = [s["name"] for s in p.get("stops", [])]
-    return {"type": kind, "minutes": ceil(p["time"] / 60), "vehicles": names,
-            "from": stops[0] if stops else "", "to": stops[-1] if stops else "", "points": _points(step)}
+    result = {"type": kind, "minutes": ceil(p["time"] / 60), "vehicles": names,
+              "from": stops[0] if stops else "", "to": stops[-1] if stops else "", "points": _points(step)}
+    if kind == "SUBWAY":
+        result["stops"] = stops
+        result["types"] = list(dict.fromkeys(v["type"] for v in p.get("vehicles", [])
+                                             if v.get("type") and v["name"] in names))
+    return result
 
 
 def get(start: dict, end: dict, now: datetime) -> dict:
@@ -73,9 +83,7 @@ def get(start: dict, end: dict, now: datetime) -> dict:
 
     hour = now.astimezone(SEOUL).hour
     night = hour >= 23 or hour < 5
-    url = data.get("properties", {}).get("landingURL")
-    if not isinstance(url, str) or not url.startswith("https://map.kakao.com/"):
-        url = None
+    url = trusted_url(data.get("properties", {}).get("landingURL"))
     routes = []
     by_kind = {"BUS": 0, "SUBWAY": 0}
     for route in sorted(data["routes"], key=lambda x: x["properties"]["totalTime"]):

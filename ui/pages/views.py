@@ -39,10 +39,30 @@ def go_route(request):
 
 
 @require_POST
+def go_walk(request):
+    try:
+        coords = json.loads(request.body)
+    except ValueError:
+        return JsonResponse({"error": "출발지와 도착지 좌표를 확인해 주세요."}, status=400)
+    data, err = api.call("POST", "/routes/walk", json=coords)
+    return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)
+
+
+@require_POST
 def go_parse(request):
     try:
         body = json.loads(request.body)
     except ValueError:
         return JsonResponse({"error": "읽을 일정을 적어 주세요."}, status=400)
     data, err = api.call("POST", "/schedules/parse", json=body, timeout=35)
+    return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)
+
+
+@require_POST
+def go_arrivals(request):
+    try:
+        route = json.loads(request.body)
+    except ValueError:
+        return JsonResponse({"error": "지하철 경로를 확인해 주세요."}, status=400)
+    data, err = api.call("POST", "/arrivals", json=route)
     return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)

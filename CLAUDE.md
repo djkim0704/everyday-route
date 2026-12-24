@@ -1,6 +1,6 @@
 # 자주 가는 길
 
-- API(FastAPI 8001)는 `api/app/main.py`에 주소만 둔다. 장소 검색은 `places.py`, 대중교통 경로는 `transit.py`, 말로 적은 일정 읽기는 `schedule.py`에서 한다.
+- API(FastAPI 8001)는 `api/app/main.py`에 주소만 둔다. 장소 검색은 `places.py`, 대중교통 경로는 `transit.py`, 도보 경로는 `walk.py` (`POST /routes/walk`), 서울 지하철 도착은 `arrivals.py`, 말로 적은 일정 읽기는 `schedule.py`에서 한다.
 - UI(Django 8000, DB 없음)는 `ui/pages/views.py`에서 API를 부르고 템플릿에 넘긴다. `/`는 지도, `/go`는 장소·일정 관리다.
 - 실행 중 LLM은 `/go`의 말로 등록에만 쓴다. 이 컴퓨터의 Codex 로그인으로 시연하는 기능이며 Docker·배포에서는 동작하지 않는다. 앱을 열 때는 LLM을 부르지 않는다.
 - 키·설정은 실행할 때 환경변수로 넣는다(`./dev.sh`의 `uv run --env-file .env` 또는 Compose의 `env_file`). 코드는 `os.environ`에서 읽는다.

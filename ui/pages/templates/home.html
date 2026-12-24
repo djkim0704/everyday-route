@@ -23,25 +23,34 @@
       <div class="go-strip">
         <div id="route-choices" class="go-choices" role="group" aria-label="등록한 목적지" hidden></div>
         <p id="empty-rules" class="go-note" hidden>자주 가는 곳을 등록하면 켜자마자 길을 보여 드려요.</p>
-        <a id="manage" class="go-button" href="{% url 'go' %}">추가 · 관리</a>
+        <a id="manage" class="go-button" href="{% url 'go' %}">관리</a>
       </div>
       <div id="go-sheet-content" class="go-sheet-content">
         <p id="route-reason" class="go-note" hidden></p>
         <p id="route-status" role="status"></p>
         <section id="route-card" aria-label="대중교통 경로" hidden>
-          <div class="go-route-filters" role="group" aria-label="교통수단" aria-describedby="route-kinds-note">
-            <button class="go-button" type="button" data-kind="ALL" aria-pressed="true">전체</button>
-            <button class="go-button" type="button" data-kind="BUS" aria-pressed="false">버스</button>
-            <button class="go-button" type="button" data-kind="SUBWAY" aria-pressed="false">지하철</button>
+          <h2 id="route-title"></h2>
+          <p id="leave-now"></p>
+          <span id="leave-announcement" class="go-sr-only" role="status"></span>
+          <ol id="route-bar" class="go-bar" aria-label="타는 순서"></ol>
+          <div class="go-route-foot">
+            <p id="route-summary"></p>
+            <button id="fold-route" class="go-button" type="button" aria-expanded="false" aria-controls="route-body">다른 경로</button>
           </div>
-          <p id="route-kinds-note" class="go-note" role="status"></p>
-          <div class="go-route-heading">
-            <h2 id="route-title" aria-live="polite"></h2>
-            <button id="fold-route" class="go-button" type="button" aria-expanded="false" aria-controls="route-body">펼치기</button>
+          <div id="route-body" hidden>
+            <div class="go-route-filters" role="group" aria-label="교통수단" aria-describedby="route-kinds-note">
+              <button class="go-button" type="button" data-kind="ALL" aria-pressed="true">전체</button>
+              <button class="go-button" type="button" data-kind="BUS" aria-pressed="false">버스</button>
+              <button class="go-button" type="button" data-kind="SUBWAY" aria-pressed="false">지하철</button>
+              <button class="go-button" type="button" data-kind="WALK" aria-pressed="false">걷기</button>
+            </div>
+            <p id="route-kinds-note" class="go-note" role="status"></p>
+            <div id="route-alts" class="go-route-actions"></div>
+            <h3>단계별 안내</h3>
+            <ol id="route-steps"></ol>
+            <p id="route-note" class="go-note">예상 시간 · 실시간 도착 미반영</p>
+            <div id="route-actions" class="go-route-actions"></div>
           </div>
-          <div id="route-summary"></div>
-          <p class="go-note">예상 시간 · 실시간 도착 미반영</p>
-          <div id="route-body" hidden></div>
         </section>
         <button id="retry-route" class="go-button" type="button" hidden>다시 조회</button>
       </div>
@@ -58,9 +67,26 @@
     SUBWAY: {label: "지하철", color: "#254da0", line: "shortdash"},
     WALKING: {label: "도보", color: "#374151", line: "shortdot"}
   };
+  // 서울시 지하철 노선도 색상. 알 수 없는 이름은 기존 파란색을 쓴다.
+  const subwayColors = new Map(Object.entries({
+    "1호선":"#0052a4", "2호선":"#00a84d", "3호선":"#ef7c1c", "4호선":"#00a5de", "5호선":"#996cac",
+    "6호선":"#cd7c2f", "7호선":"#747f00", "8호선":"#e6186c", "9호선":"#bdb092",
+    "경의중앙선":"#77c4a3", "공항철도":"#0090d2", "경춘선":"#178c72", "수인분당선":"#fabe00",
+    "신분당선":"#d4003b", "우이신설선":"#b7c452", "서해선":"#8fc31f", "신림선":"#6789ca",
+    "경강선":"#003da5", "GTX-A":"#9a6292"
+  }));
+  const stepColor = step => (step.type === "SUBWAY" &&
+    subwayColors.get(step.vehicles[0]?.replace(/[\s·]/g, ""))) || styles[step.type].color;
+  // 역 입구에서 승강장까지 걷는 여유 시간.
+  const PLATFORM_MINUTES = 2;
+  const ESTIMATED_NOTE = "예상 시간 · 실시간 도착 미반영";
+  const WALK_NOTE = "예상 시간";
+  const WALK_BAR = "#c6cdd1";
+  let leaveCheck = null, leaveTimer;
   let rules = [];
   let active, shownRoute;
   let requestId = 0;
+  let walkSeq = 0;
   let locationId = 0;
   let maps, map, position, positionDot;
   const cityHall = {latitude: 37.5665, longitude: 126.9780};
@@ -68,6 +94,11 @@
   let locationPending = false, awaitingPosition = false, selectedEnd = null;
   let searchId = 0;
   let followLocation = false;
+  let walkCache = null;
+  let viewingWalk = false;
+  let selectedKind = "ALL";
+  let lastKind = "ALL";
+  let transitMessage = "";
 
   function status(id, message) {
     $(id).textContent = message;
@@ -76,6 +107,25 @@
   function showRouteReason(message) {
     status("route-reason", message);
     $("route-reason").hidden = !message;
+  }
+
+  function destKey(rule) {
+    return [rule.start.lat, rule.start.lng, rule.end.lat, rule.end.lng].join(",");
+  }
+
+  function kmLabel(meters) {
+    if (meters < 1000) return Math.round(meters / 10) * 10 + "m";
+    return (meters / 1000).toFixed(1) + "km";
+  }
+
+  function durationLabel(minutes) {
+    if (minutes < 60) return minutes + "분";
+    const hours = Math.floor(minutes / 60), rest = minutes % 60;
+    return rest ? hours + "시간 " + rest + "분" : hours + "시간";
+  }
+
+  function noteFor(route) {
+    return route?.kind === "WALK" ? WALK_NOTE : ESTIMATED_NOTE;
   }
 
   function fitRoute() {
@@ -102,7 +152,7 @@
       const style = styles[step.type];
       if (!style || !step.points || step.points.length < 2) continue;
       const path = step.points.map(([lng, lat]) => new maps.LatLng(lat, lng));
-      overlays.push(new maps.Polyline({map, path, strokeWeight: 5, strokeColor: style.color,
+      overlays.push(new maps.Polyline({map, path, strokeWeight: 5, strokeColor: stepColor(step),
         strokeStyle: style.line, strokeOpacity: 1}));
     }
     for (const [label, place] of [["출발", shownRoute && active.start], ["도착", end]]) {
@@ -219,72 +269,249 @@
   const filters = [...document.querySelectorAll("[data-kind]")];
   let allRoutes = [];
 
-  function rides(route) {
-    return route.steps.filter(step => step.type === "BUS" || step.type === "SUBWAY").map(step => {
-      const names = step.vehicles;
-      const extra = step.type === "BUS" && names.length > 3 ? " 외 " + (names.length - 2) : "";
-      const label = (extra ? names.slice(0, 2) : names).join(" · ") + extra;
-      return {type: step.type, label: step.type === "BUS" && label ? "버스 " + label : label || styles[step.type].label};
-    });
+  function busName(name) {
+    return /\d$/.test(name) ? name + "번" : name;
   }
 
-  function selectKind(kind) {
+  function rideLabel(step) {
+    const names = step.type === "BUS" ? step.vehicles.map(busName) : step.vehicles;
+    const extra = step.type === "BUS" && names.length > 3 ? " 외 " + (names.length - 2) : "";
+    const label = (extra ? names.slice(0, 2) : names).join(" · ") + extra;
+    return step.type === "BUS" && label ? label : label || styles[step.type].label;
+  }
+
+  function rides(route) {
+    return route.steps.filter(step => step.type === "BUS" || step.type === "SUBWAY").map(step => ({
+      type: step.type, color: stepColor(step), label: rideLabel(step)
+    }));
+  }
+
+  function busLeaveLabel(names) {
+    const numbered = busName(names[0] || "");
+    return names.length > 1 ? numbered + " 외 " + (names.length - 1) + "대" : numbered + " 버스";
+  }
+
+  function topic(word) {
+    const last = word.charCodeAt(word.length - 1);
+    const jong = last >= 0xac00 && last <= 0xd7a3 ? (last - 0xac00) % 28 : 0;
+    return word + (jong ? "은" : "는");
+  }
+
+  function paintFilters(kind) {
     const available = new Set(allRoutes.map(route => route.kind));
     const missing = [];
     for (const filter of filters) {
       const value = filter.dataset.kind;
-      filter.disabled = value !== "ALL" && !available.has(value);
+      filter.disabled = (value === "ALL" && !allRoutes.length)
+        || (value !== "ALL" && value !== "WALK" && !available.has(value));
       filter.setAttribute("aria-pressed", value === kind);
       if (filter.disabled) missing.push(filter.textContent + "만");
     }
-    status("route-kinds-note", missing.length ? missing.join("·") + " 타는 경로가 없어요." : "");
+    if (kind !== "WALK") status("route-kinds-note", missing.length ? missing.join("·") + " 타는 경로가 없어요." : "");
+  }
+
+  function selectKind(kind) {
+    if (kind === "WALK") {
+      if (selectedKind !== "WALK") lastKind = selectedKind;
+      selectedKind = kind;
+      loadWalk(active);
+      return;
+    }
+    selectedKind = kind;
+    walkSeq++;
+    viewingWalk = false;
+    paintFilters(kind);
     const routes = kind === "ALL" ? allRoutes : allRoutes.filter(route => route.kind === kind);
-    showRoute(routes.slice(0, 3), 0);
+    if (routes.length) showRoute(routes, 0);
   }
 
   for (const filter of filters) {
     filter.addEventListener("click", () => selectKind(filter.dataset.kind));
   }
 
+  function clockLabel(timestamp) {
+    const pieces = Object.fromEntries(clock.formatToParts(new Date(timestamp)).map(p => [p.type, p.value]));
+    return (Number(pieces.hour) % 12 || 12) + ":" + pieces.minute;
+  }
+
+  function stopLeaveCheck() {
+    clearTimeout(leaveTimer);
+    leaveCheck?.controller?.abort();
+    leaveCheck = null;
+  }
+
+  function updateLeave(check, title, next, note = ESTIMATED_NOTE, announce = true) {
+    status("route-title", title);
+    status("leave-now", next);
+    status("route-note", note);
+    if (announce && !check.announced) {
+      status("leave-announcement", title + " " + next);
+      check.announced = true;
+    }
+  }
+
+  function arrivalLabel(timestamp) {
+    return "약\u00a0" + clockLabel(timestamp) + "\u00a0도착";
+  }
+
+  function estimatedCopy(route) {
+    const title = arrivalLabel(Date.now() + route.minutes * 60000);
+    if (route.kind === "WALK") return {title, next: "지금 나가면 · 걸어서 " + kmLabel(route.distance)};
+    const first = route.steps.find(step => step.type === "SUBWAY" || step.type === "BUS");
+    if (!first) return {title, next: "지금 나가면"};
+    if (first.type === "BUS") return {title, next: "지금 나가면 · " + busLeaveLabel(first.vehicles)};
+    return {title, next: "지금 나가면 · " + (first.vehicles[0] || "지하철")};
+  }
+
+  async function refreshLeave() {
+    const check = leaveCheck;
+    if (!check || check.running || check.count >= 20 || document.hidden) return;
+    const {route, step, walking} = check;
+    const subway = step?.type === "SUBWAY" && step.stops?.length >= 2 && step.vehicles?.length && step.types?.length;
+    check.running = true;
+    check.count++;
+    const controller = new AbortController();
+    check.controller = controller;
+    try {
+      let copy = estimatedCopy(route), note = noteFor(route);
+      if (subway) {
+        const {trains} = await getData("{% url 'go_arrivals' %}", {
+          method: "POST", signal: controller.signal,
+          headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value},
+          body: JSON.stringify({lines: step.vehicles, types: step.types, stops: step.stops})
+        });
+        const ready = (walking + PLATFORM_MINUTES) * 60;
+        const train = trains.find(t => t.seconds >= ready);
+        if (train) {
+          const leave = Math.floor((train.seconds - ready) / 60);
+          const board = Date.now() + train.seconds * 1000;
+          const destination = train.destination.endsWith("행") ? train.destination : train.destination + "행";
+          copy = {
+            title: leave ? leave + "분 안에 나가세요" : "지금 바로 나가세요",
+            next: clockLabel(board) + " " + train.line + " " + destination + (train.last ? "(막차)" : "")
+              + " · " + arrivalLabel(board + Math.max(0, route.minutes - walking) * 60000)
+          };
+          note = "지하철 실시간 반영 · 승강장까지 " + PLATFORM_MINUTES + "분 포함 · 나머지는 예상 시간";
+        } else if (trains.length) {
+          copy = {title: arrivalLabel(Date.now() + route.minutes * 60000),
+            next: "지금 오는 " + topic(step.vehicles[0] || "열차") + " 걸어가면 놓쳐요"};
+        }
+      }
+      if (leaveCheck === check && !document.hidden) updateLeave(check, copy.title, copy.next, note);
+    } catch {
+      if (leaveCheck === check && !document.hidden) {
+        const copy = estimatedCopy(route);
+        updateLeave(check, copy.title, copy.next, noteFor(route));
+      }
+    } finally {
+      check.running = false;
+      if (leaveCheck === check && !document.hidden) {
+        leaveTimer = setTimeout(() => {
+          if (leaveCheck !== check || document.hidden) return;
+          if (check.count < 20) refreshLeave();
+          else updateLeave(check, "약 " + durationLabel(route.minutes), "다시 조회하면 지금 기준으로 알려 드려요.", noteFor(route), false);
+        }, 30000);
+      }
+    }
+  }
+
+  function startLeaveCheck(route) {
+    stopLeaveCheck();
+    const index = route.steps.findIndex(step => step.type === "SUBWAY" || step.type === "BUS");
+    const walking = index < 0 ? 0 : route.steps.slice(0, index)
+      .filter(step => step.type === "WALKING").reduce((sum, step) => sum + step.minutes, 0);
+    leaveCheck = {route, step: route.steps[index], walking, count: 0};
+    status("leave-announcement", "");
+    const copy = estimatedCopy(route);
+    updateLeave(leaveCheck, copy.title, copy.next, noteFor(route), false);
+    refreshLeave();
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      clearTimeout(leaveTimer);
+      return;
+    }
+    const check = leaveCheck;
+    if (!check) return;
+    stopLeaveCheck();
+    leaveCheck = {...check, count: 0, running: false, controller: null};
+    const copy = estimatedCopy(check.route);
+    updateLeave(leaveCheck, copy.title, copy.next, noteFor(check.route), false);
+    refreshLeave();
+  });
+
+  function barItems(route) {
+    const steps = route.steps.filter(step => step.type !== "WALKING" || step.minutes);
+    if (!steps.length) return [];
+    if (steps.every(step => step.type === "WALKING")) {
+      const minutes = route.minutes || steps.reduce((sum, step) => sum + step.minutes, 0);
+      const label = "걷기 " + durationLabel(minutes);
+      return [{minutes, color: WALK_BAR, name: label, spoken: label, walk: true}];
+    }
+    return steps.map(step => {
+      if (step.type === "WALKING") {
+        return {minutes: step.minutes, color: WALK_BAR, name: "", spoken: "걷기 " + step.minutes + "분", walk: true};
+      }
+      const name = rideLabel(step);
+      return {minutes: step.minutes, color: step.type === "BUS" ? styles.BUS.color : stepColor(step),
+        name, spoken: (step.type === "BUS" ? "버스 " : "") + name + " " + step.minutes + "분", walk: false};
+    });
+  }
+
   function showRoute(routes, index) {
     shownRoute = routes[index];
     followLocation = false;
     const route = shownRoute;
-    const body = $("route-body");
-    body.replaceChildren();
-    const summary = $("route-summary");
-    summary.replaceChildren();
-    $("route-title").textContent = active.name + "까지 약 " + route.minutes + "분";
-    add(summary, "p", active.start.name + "에서 출발 · 환승 " + route.transfers + "회 · 요금 " + fareText(route.fare));
-    const sequence = rides(route);
-    if (sequence.length) {
-      const list = add(summary, "ol", "");
-      list.className = "go-rides";
-      list.setAttribute("role", "list");
-      list.setAttribute("aria-label", "타는 순서");
-      for (const {type, label} of sequence) {
-        const row = add(list, "li", "");
-        if (list.children.length > 1) add(row, "span", "→").setAttribute("aria-hidden", "true");
-        const tag = add(row, "span", label);
-        tag.className = "go-ride";
-        tag.style.color = styles[type].color;
+    const expanded = !$("route-body").hidden;
+    const alts = $("route-alts");
+    const steps = $("route-steps");
+    const actions = $("route-actions");
+    const bar = $("route-bar");
+    alts.replaceChildren();
+    steps.replaceChildren();
+    actions.replaceChildren();
+    bar.replaceChildren();
+    if (route.kind === "WALK") {
+      status("route-summary", "약 " + durationLabel(route.minutes) + " · " + kmLabel(route.distance));
+    } else {
+      status("route-summary", "약 " + durationLabel(route.minutes) + " · 환승 " + route.transfers + "회 · " + fareText(route.fare));
+    }
+    for (const item of barItems(route)) {
+      const row = add(bar, "li", "");
+      row.style.setProperty("--grow", String(Math.max(item.minutes, 1)));
+      row.setAttribute("aria-label", item.spoken);
+      if (item.walk) row.classList.add("go-walk");
+      const seg = add(row, "span", "");
+      seg.className = "go-seg";
+      seg.style.setProperty("--seg", item.color);
+      if (item.walk && !item.name) {
+        add(row, "span", item.spoken).className = "go-sr-only";
+      } else {
+        const name = add(row, "span", "");
+        name.className = "go-bar-name";
+        if (item.walk) name.textContent = item.name;
+        else {
+          add(name, "b", item.name);
+          add(name, "span", item.minutes + "분");
+        }
       }
     }
-    if (route.first?.stop) add(body, "p", "첫 승차 · " + route.first.stop);
-    add(body, "h3", "단계별 안내");
-    const steps = add(body, "ol", "");
     for (const step of route.steps) {
+      if (route.kind === "WALK") {
+        add(steps, "li", step.guidance || "");
+        continue;
+      }
       const place = step.type === "WALKING" && step.from && step.from === step.to
         ? step.from + "에서 환승 걷기" : [step.from, step.to].filter(Boolean).join(" → ");
-      const text = [styles[step.type]?.label || step.type, step.vehicles.join(", "), place, step.minutes + "분"];
+      const text = [styles[step.type]?.label || step.type, step.vehicles.join(", "), place,
+        step.guidance, step.minutes + "분"];
       add(steps, "li", text.filter(Boolean).join(" · "));
     }
-    const actions = add(body, "div", "");
-    actions.className = "go-route-actions";
     routes.forEach((other, i) => {
       if (i === index) return;
       const sequence = rides(other).map(ride => ride.label).join(" → ");
-      button(actions, other.minutes + "분" + (sequence ? " · " + sequence : ""), () => {
+      button(alts, durationLabel(other.minutes) + (sequence ? " · " + sequence : ""), () => {
         showRoute(routes, i);
         $("route-title").focus();
       });
@@ -296,15 +523,84 @@
       link.target = "_blank";
       link.rel = "noopener noreferrer";
     }
-    button(actions, "다시 조회", () => loadRoute(active));
+    button(actions, "다시 조회", () => viewingWalk ? loadWalk(active, true) : loadRoute(active));
+    $("route-body").hidden = !expanded;
+    $("fold-route").textContent = expanded ? "접기" : "다른 경로";
+    $("fold-route").setAttribute("aria-expanded", expanded);
     $("route-card").hidden = false;
+    startLeaveCheck(route);
     drawRoute();
   }
 
+  async function loadWalk(rule, fresh = false, auto = false) {
+    if (!rule) return;
+    const key = destKey(rule);
+    const seq = ++walkSeq;
+    const id = requestId;
+    const keep = shownRoute;
+    const keepWalk = shownRoute?.kind === "WALK";
+    viewingWalk = true;
+    selectedKind = "WALK";
+    paintFilters("WALK");
+    if (!fresh && walkCache?.key === key) {
+      status("route-status", "");
+      status("route-kinds-note", "");
+      showRoute([walkCache.route], 0);
+      return;
+    }
+    if (keep) {
+      $("route-card").hidden = false;
+      status("route-kinds-note", "걷는 길을 찾고 있어요.");
+    } else status("route-status", auto ? "걷는 길을 찾고 있어요." : rule.name + "까지 걷는 길을 찾고 있어요.");
+    try {
+      const data = await postData("{% url 'go_walk' %}", {start: point(rule.start), end: point(rule.end)});
+      if (seq !== walkSeq || id !== requestId || active !== rule) return;
+      if (!auto && selectedKind !== "WALK") return;
+      if (!data.routes.length) {
+        if (auto) {
+          viewingWalk = false;
+          status("route-status", transitMessage);
+          $("retry-route").hidden = false;
+        } else failWalk(data.message || "걷는 길을 찾지 못했어요.", keepWalk);
+        return;
+      }
+      walkCache = {key, route: data.routes[0]};
+      status("route-status", "");
+      status("route-kinds-note", "");
+      $("retry-route").hidden = true;
+      showRoute(data.routes, 0);
+    } catch (error) {
+      if (seq !== walkSeq || id !== requestId || active !== rule) return;
+      if (!auto && selectedKind !== "WALK") return;
+      if (auto) {
+        viewingWalk = false;
+        status("route-status", transitMessage || error.message);
+        $("retry-route").hidden = false;
+      } else failWalk(error.message, keepWalk);
+    }
+  }
+
+  function failWalk(message, keepWalk) {
+    if (keepWalk) {
+      status("route-kinds-note", message);
+      return;
+    }
+    viewingWalk = false;
+    selectedKind = lastKind;
+    paintFilters(lastKind);
+    status("route-kinds-note", message);
+  }
+
   async function loadRoute(rule) {
+    stopLeaveCheck();
     const id = ++requestId;
+    walkSeq++;
     active = rule;
     shownRoute = null;
+    viewingWalk = false;
+    selectedKind = "ALL";
+    lastKind = "ALL";
+    walkCache = null;
     followLocation = false;
     drawRoute();
     if (map && !position && !selectedEnd) map.setCenter(new maps.LatLng(cityHall.latitude, cityHall.longitude));
@@ -314,14 +610,18 @@
     }
     $("route-card").hidden = true;
     $("retry-route").hidden = true;
+    $("route-body").hidden = true;
+    $("fold-route").textContent = "다른 경로";
+    $("fold-route").setAttribute("aria-expanded", "false");
     status("route-status", rule.name + "까지 가는 길을 찾고 있어요.");
     try {
       const data = await postData("{% url 'go_route' %}", {start: point(rule.start), end: point(rule.end)});
       if (id !== requestId) return;
+      transitMessage = data.message || "";
       status("route-status", data.routes.length ? "" : data.message);
       allRoutes = data.routes;
       if (allRoutes.length) selectKind("ALL");
-      else $("retry-route").hidden = false;
+      else await loadWalk(rule, false, true);
     } catch (error) {
       if (id !== requestId) return;
       status("route-status", error.message);
@@ -364,8 +664,8 @@
   }
 
   function choosePlace(place) {
-    showRouteReason("");
     const startSearch = selectedEnd && !awaitingPosition && !active;
+    showRouteReason((startSearch ? selectedEnd.name : place.name) + "까지");
     clearResults();
     searchInput.value = "";
     if (startSearch) {
@@ -374,6 +674,8 @@
       return;
     }
     requestId++;
+    walkSeq++;
+    stopLeaveCheck();
     active = shownRoute = null;
     selectedEnd = place;
     awaitingPosition = true;
@@ -433,11 +735,11 @@
 
   $("route-title").tabIndex = -1;
   $("locate").addEventListener("click", () => locate(true));
-  $("retry-route").addEventListener("click", () => loadRoute(active));
+  $("retry-route").addEventListener("click", () => viewingWalk ? loadWalk(active, true) : loadRoute(active));
   $("fold-route").addEventListener("click", () => {
     const body = $("route-body");
     body.hidden = !body.hidden;
-    $("fold-route").textContent = body.hidden ? "펼치기" : "접기";
+    $("fold-route").textContent = body.hidden ? "다른 경로" : "접기";
     $("fold-route").setAttribute("aria-expanded", !body.hidden);
     followLocation = false;
     fitRoute();
@@ -459,7 +761,7 @@
   for (const rule of rules) {
     const label = rule.date ? rule.name + " · " + dateLabel(rule.date) : rule.name;
     button(choices, label, () => {
-      showRouteReason("");
+      showRouteReason(rule.name + "까지");
       resetSearch();
       loadRoute(rule);
     }).setAttribute("aria-pressed", "false");
