@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.exceptions import HTTPException
 
-from api.app import arrivals, places, schedule, transit
+from api.app import arrivals, places, schedule, transit, walk
 
 
 app = FastAPI(title="자주 가는 길")
@@ -69,6 +69,19 @@ def route_search(body: RouteRequest):
         return _error(400, str(e))
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         return _error(502, "대중교통 경로 정보를 받지 못했어요.")
+
+
+@app.post("/routes/walk")
+def walk_search(body: RouteRequest):
+    """출발·도착 좌표 사이의 도보 경로."""
+    try:
+        return walk.get(body.start.model_dump(), body.end.model_dump())
+    except places.NoKey:
+        return _error(503, "KAKAO_REST_KEY 가 없어요.")
+    except transit.BadRoute as e:
+        return _error(400, str(e))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return _error(502, "걷는 경로 정보를 받지 못했어요.")
 
 
 class ScheduleText(BaseModel):
