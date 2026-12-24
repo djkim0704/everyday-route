@@ -72,10 +72,17 @@
         <label class="chip"><input type="checkbox" name="day" value="Sun"><span>일</span></label>
       </div>
     </fieldset>
-    <div id="rule-date-field" hidden>
-      <label class="label" for="rule-date">날짜</label>
-      <input class="input" id="rule-date" type="date" disabled>
-    </div>
+    <fieldset id="rule-date-field" hidden disabled>
+      <legend class="label">날짜</legend>
+      <div class="go-times">
+        <div><label class="label" for="rule-month">월</label><select class="input" id="rule-month">
+          <option value="">월 선택</option>
+        </select></div>
+        <div><label class="label" for="rule-day">일</label><select class="input" id="rule-day" disabled>
+          <option value="">일 선택</option>
+        </select></div>
+      </div>
+    </fieldset>
     <fieldset>
       <legend class="label">보통 언제 출발하세요?</legend>
       <div class="go-times">
@@ -218,14 +225,42 @@
     });
   }
 
-  const dateInput = $("rule-date");
+  const monthInput = $("rule-month"), dayInput = $("rule-day");
+  let optionsDate;
+
+  function syncDays(today = seoulNow().date) {
+    const previous = dayInput.value, month = monthInput.value;
+    dayInput.options.length = 1;
+    dayInput.disabled = !month || $("rule-date-field").disabled;
+    if (!month) return;
+    const date = dateValue(month + "-01");
+    for (; date.toISOString().slice(0, 7) === month; date.setUTCDate(date.getUTCDate() + 1)) {
+      const iso = date.toISOString().slice(0, 10);
+      if (iso < today) continue;
+      dayInput.add(new Option(date.getUTCDate() + "일 (" + weekdays[date.getUTCDay()] + ")", iso.slice(8)));
+    }
+    dayInput.value = [...dayInput.options].some(option => option.value === previous) ? previous : "";
+  }
 
   function syncSchedule() {
     const oneDay = form.elements.schedule.value === "date";
     $("rule-days").hidden = $("rule-days").disabled = oneDay;
-    $("rule-date-field").hidden = dateInput.disabled = !oneDay;
-    dateInput.required = oneDay;
-    dateInput.min = seoulNow().date;
+    $("rule-date-field").hidden = $("rule-date-field").disabled = !oneDay;
+    monthInput.required = dayInput.required = oneDay;
+    const today = seoulNow().date;
+    if (today !== optionsDate) {
+      optionsDate = today;
+      const previous = monthInput.value;
+      const date = dateValue(today);
+      date.setUTCDate(1);
+      monthInput.options.length = 1;
+      for (let i = 0; i < 13; i++, date.setUTCMonth(date.getUTCMonth() + 1)) {
+        const value = date.toISOString().slice(0, 7);
+        monthInput.add(new Option(date.getUTCFullYear() + "년 " + (date.getUTCMonth() + 1) + "월", value));
+      }
+      monthInput.value = [...monthInput.options].some(option => option.value === previous) ? previous : "";
+    }
+    syncDays(today);
   }
 
   form.addEventListener("input", event => {
@@ -238,18 +273,18 @@
     }
   });
   for (const radio of form.elements.schedule) radio.addEventListener("change", syncSchedule);
-  dateInput.addEventListener("focus", syncSchedule);
-  dateInput.addEventListener("invalid", () => {
-    $("save-status").textContent = dateInput.validity.rangeUnderflow
-      ? "지난 날짜는 등록할 수 없어요." : "일정 날짜를 골라 주세요.";
+  monthInput.addEventListener("change", syncSchedule);
+  for (const field of [monthInput, dayInput]) field.addEventListener("focus", () => {
+    if (optionsDate !== seoulNow().date) syncSchedule();
   });
+  form.addEventListener("reset", () => queueMicrotask(syncSchedule));
 
   form.addEventListener("submit", event => {
     event.preventDefault();
     const rule = {name: $("rule-name").value.trim(), start: picked.start, end: picked.end,
       at: $("rule-hour").value + ":" + $("rule-minute").value};
     const oneDay = form.elements.schedule.value === "date";
-    if (oneDay) rule.date = dateInput.value;
+    if (oneDay) rule.date = monthInput.value + "-" + dayInput.value;
     else rule.days = [...form.querySelectorAll("[name=day]:checked")].map(el => el.value);
     const now = seoulNow();
     let error = "";
@@ -326,7 +361,17 @@
       timeEdited = false;
       form.elements.schedule.value = data.date ? "date" : "weekly";
       syncSchedule();
-      dateInput.value = data.date || "";
+      let chooseDate = false;
+      if (data.date) {
+        monthInput.value = data.date.slice(0, 7);
+        syncDays();
+        dayInput.value = data.date.slice(8);
+        chooseDate = !monthInput.value || !dayInput.value;
+        if (chooseDate) {
+          monthInput.value = "";
+          syncDays();
+        }
+      }
       for (const day of form.querySelectorAll("[name=day]")) day.checked = data.days.includes(day.value);
       $("rule-name").value = (data.place || "").slice(0, 50);
       $("start-search").value = data.start || "";
@@ -340,7 +385,8 @@
       if (!data.date && !data.days.length) missing.push("요일 또는 날짜");
       if (!data.time) missing.push("출발 시각");
       $("parse-status").textContent = "장소를 검색 결과에서 골라 주세요."
-        + (missing.length ? " " + missing.join(" · ") + "도 채워 주세요." : "");
+        + (missing.length ? " " + missing.join(" · ") + "도 채워 주세요." : "")
+        + (chooseDate ? " 선택할 수 있는 범위에서 날짜를 직접 골라 주세요." : "");
     } catch (error) {
       $("parse-status").textContent = error.message;
     } finally {
