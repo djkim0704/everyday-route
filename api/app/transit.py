@@ -26,6 +26,22 @@ class BadRoute(ValueError):
     """출발지나 도착지를 다시 골라야 하는 요청."""
 
 
+def _points(step: dict) -> list:
+    """단계 선이 없거나 좌표가 잘못됐으면 그 단계의 선만 빼고 안내는 남긴다."""
+    path = step.get("path")
+    points = path.get("points") if isinstance(path, dict) else None
+    if not isinstance(points, list) or len(points) < 2:
+        return []
+    for point in points:
+        if not isinstance(point, list) or len(point) != 2:
+            return []
+        lng, lat = point
+        if (type(lng) not in (int, float) or type(lat) not in (int, float)
+                or not (-180 <= lng <= 180 and -90 <= lat <= 90)):
+            return []
+    return points
+
+
 def _step(step: dict, night: bool) -> dict | None:
     p = step["properties"]
     kind = p["type"]
@@ -35,7 +51,7 @@ def _step(step: dict, night: bool) -> dict | None:
         return None
     stops = [s["name"] for s in p.get("stops", [])]
     return {"type": kind, "minutes": ceil(p["time"] / 60), "vehicles": names,
-            "from": stops[0] if stops else "", "to": stops[-1] if stops else ""}
+            "from": stops[0] if stops else "", "to": stops[-1] if stops else "", "points": _points(step)}
 
 
 def get(start: dict, end: dict, now: datetime) -> dict:

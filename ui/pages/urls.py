@@ -2,12 +2,13 @@ from django.urls import path
 
 from . import views
 
-# /  입력
+# /benefits  지원금 입력
 # └ /results          결과 (목록 | 지도 탭, ?view=map)
 #    ├ /results/map    지도 데이터 JSON (?job= &lat= &lng=)
 #    └ /results/{id}   상세
 urlpatterns = [
-    path("", views.index, name="index"),
+    path("", views.home, name="home"),
+    path("benefits", views.index, name="index"),
     path("go", views.go, name="go"),
     path("go/places", views.go_places, name="go_places"),
     path("go/route", views.go_route, name="go_route"),

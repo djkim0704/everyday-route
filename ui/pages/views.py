@@ -1,6 +1,6 @@
 """화면 연결만 한다: api 를 부르고 템플릿에 넘긴다.
 
-/  입력  →  /results  결과(목록 | 지도 탭)  →  /results/{id}  상세
+/benefits  입력  →  /results  결과(목록 | 지도 탭)  →  /results/{id}  상세
 결과는 api 가 작업을 만들 때 판정을 끝내고 돌려준다.
 결과에는 '해당'만 온다 (api jobs.view). 입력하지 않은 정보는 거르지 않으므로, 목록은 모르는 정보별 탭(?only=)과
 소득 구간 필터(?inc=)로 나눠 본다. 탭 · 필터는 주소에 둔다.
@@ -188,6 +188,11 @@ def detail(request, benefit_id):
         if trace and trace.get("lines"):
             trace_json = json.dumps(trace["lines"], ensure_ascii=False, indent=1)
     return render(request, "detail.html", {"b": b, "error": err, "trace": trace, "trace_json": trace_json})
+
+
+@require_GET
+def home(request):
+    return render(request, "home.html", {"kakao_js_key": settings.KAKAO_JS_KEY})
 
 
 @require_GET

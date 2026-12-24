@@ -1,0 +1,297 @@
+{% extends "base.html" %}
+{% block title %}자주 가는 길{% endblock %}
+{% block viewport %}, viewport-fit=cover{% endblock %}
+{% block body %}
+<main class="go go-home">
+  <div id="go-map" aria-label="현재 위치와 대중교통 경로 지도" data-key="{{ kakao_js_key }}"></div>
+  <h1 class="go-sr-only">자주 가는 길</h1>
+  <div class="go-map-status">
+    <p id="map-status" role="status"></p>
+    <p id="location-status" role="status"></p>
+  </div>
+  <div id="go-bottom" class="go-bottom">
+    <button id="locate" class="go-button" type="button">내 위치</button>
+    <section id="go-sheet" class="go-sheet" aria-label="등록한 곳과 경로">
+      <div class="go-strip">
+        <div id="route-choices" class="go-choices" role="group" aria-label="등록한 목적지" hidden></div>
+        <a id="manage" class="go-button" href="{% url 'go' %}">추가 · 관리</a>
+      </div>
+      <div id="go-sheet-content" class="go-sheet-content">
+        <p id="route-status" role="status"></p>
+        <section id="route-card" aria-label="대중교통 경로" hidden>
+          <div class="go-route-heading">
+            <h2 id="route-title"></h2>
+            <button id="fold-route" class="go-button" type="button" aria-expanded="false" aria-controls="route-body">펼치기</button>
+          </div>
+          <div id="route-summary"></div>
+          <p class="go-note">예상 시간 · 실시간 도착 미반영</p>
+          <div id="route-body" hidden></div>
+        </section>
+        <button id="retry-route" class="go-button" type="button" hidden>다시 조회</button>
+      </div>
+    </section>
+  </div>
+  <div hidden>{% csrf_token %}</div>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  {% include "_go_rules.html" %}
+  const styles = {
+    BUS: {label: "버스", color: "#17614e", line: "solid"},
+    SUBWAY: {label: "지하철", color: "#254da0", line: "shortdash"},
+    WALKING: {label: "도보", color: "#374151", line: "shortdot"}
+  };
+  let rules = [];
+  let active, shownRoute;
+  let requestId = 0;
+  let locationId = 0;
+  let maps, map, position, positionDot;
+  const cityHall = {latitude: 37.5665, longitude: 126.9780};
+  let overlays = [];
+  let followLocation = false;
+
+  function status(id, message) {
+    $(id).textContent = message;
+  }
+
+  function fitRoute() {
+    if (!map || !shownRoute || followLocation) return;
+    const bounds = new maps.LatLngBounds();
+    bounds.extend(new maps.LatLng(active.start.lat, active.start.lng));
+    bounds.extend(new maps.LatLng(active.end.lat, active.end.lng));
+    for (const step of shownRoute.steps) {
+      for (const [lng, lat] of step.points || []) bounds.extend(new maps.LatLng(lat, lng));
+    }
+    const mapRect = $("go-map").getBoundingClientRect();
+    const top = Math.ceil(document.querySelector(".go-map-status").getBoundingClientRect().bottom - mapRect.top + 16);
+    const bottom = Math.ceil(mapRect.bottom - $("go-bottom").getBoundingClientRect().top + 16);
+    map.setBounds(bounds, top, 28, bottom, 28);
+  }
+
+  function drawRoute() {
+    if (!map) return;
+    for (const overlay of overlays) overlay.setMap(null);
+    overlays = [];
+    if (!shownRoute) return;
+    for (const step of shownRoute.steps) {
+      const style = styles[step.type];
+      if (!style || !step.points || step.points.length < 2) continue;
+      const path = step.points.map(([lng, lat]) => new maps.LatLng(lat, lng));
+      overlays.push(new maps.Polyline({map, path, strokeWeight: 5, strokeColor: style.color,
+        strokeStyle: style.line, strokeOpacity: 1}));
+    }
+    for (const [label, place] of [["출발", active.start], ["도착", active.end]]) {
+      const pin = document.createElement("span");
+      pin.className = "go-map-pin";
+      pin.textContent = label;
+      pin.title = place.name;
+      overlays.push(new maps.CustomOverlay({map, position: new maps.LatLng(place.lat, place.lng),
+        content: pin, yAnchor: 1.15, zIndex: 4}));
+    }
+    fitRoute();
+  }
+
+  function showPosition() {
+    if (!map || !position) return;
+    if (positionDot) positionDot.setMap(null);
+    const point = new maps.LatLng(position.latitude, position.longitude);
+    const dot = document.createElement("span");
+    dot.className = "go-position";
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", "현재 위치");
+    positionDot = new maps.CustomOverlay({map, position: point, content: dot, zIndex: 3});
+    if (followLocation || !shownRoute) map.setCenter(point);
+    if (followLocation) map.setLevel(5);
+  }
+
+  function locate(manual = false) {
+    const id = ++locationId;
+    if (manual) {
+      followLocation = true;
+      showPosition();
+    }
+    if (!navigator.geolocation) {
+      status("location-status", "이 브라우저에서는 위치를 볼 수 없어요.");
+      return;
+    }
+    status("location-status", "현재 위치를 찾고 있어요.");
+    navigator.geolocation.getCurrentPosition(result => {
+      if (id !== locationId) return;
+      position = result.coords;
+      status("location-status", "");
+      showPosition();
+    }, error => {
+      if (id !== locationId) return;
+      status("location-status", error.code === 1 ? "위치 권한이 꺼져 있어요." :
+        error.code === 3 ? "위치를 받는 데 시간이 오래 걸려요." : "현재 위치를 받지 못했어요.");
+    }, {timeout: 8000});
+  }
+
+  function startMap() {
+    const node = $("go-map");
+    if (!node.dataset.key) {
+      status("map-status", "지도를 열 수 없어요.");
+      return;
+    }
+    status("map-status", "지도를 불러오는 중이에요.");
+    const script = document.createElement("script");
+    let failed = false;
+    const timer = setTimeout(fail, 8000);
+
+    function fail() {
+      failed = true;
+      clearTimeout(timer);
+      status("map-status", "지도를 열 수 없어요.");
+    }
+
+    script.onerror = fail;
+    script.onload = () => {
+      const sdk = window.kakao?.maps;
+      if (!sdk?.load) {
+        fail();
+        return;
+      }
+      try {
+        sdk.load(() => {
+          if (failed) return;
+          try {
+            maps = sdk;
+            map = new maps.Map(node, {center: new maps.LatLng(cityHall.latitude, cityHall.longitude), level: 5});
+          } catch {
+            fail();
+            return;
+          }
+          clearTimeout(timer);
+          status("map-status", "");
+          drawRoute();
+          showPosition();
+        });
+      } catch {
+        fail();
+      }
+    };
+    script.src = "https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=" + encodeURIComponent(node.dataset.key);
+    document.head.append(script);
+  }
+
+  function fareText(fare) {
+    const won = number => number.toLocaleString("ko-KR") + "원";
+    if (Number.isFinite(fare.value)) return won(fare.value);
+    if (Number.isFinite(fare.min) && Number.isFinite(fare.max)) return won(fare.min) + " ~ " + won(fare.max);
+    return "정보 없음";
+  }
+
+  function showRoute(routes, index) {
+    shownRoute = routes[index];
+    followLocation = false;
+    const route = shownRoute;
+    const body = $("route-body");
+    body.replaceChildren();
+    const summary = $("route-summary");
+    summary.replaceChildren();
+    $("route-title").textContent = active.name + "까지 약 " + route.minutes + "분";
+    add(summary, "p", active.start.name + "에서 출발 · 환승 " + route.transfers + "회 · 요금 " + fareText(route.fare));
+    if (route.first) {
+      add(summary, "p", "첫 승차 · " + [route.first.stop, route.first.vehicles.join(", ")].filter(Boolean).join(" · "));
+    }
+    const details = add(body, "details", "");
+    add(details, "summary", "단계별 안내");
+    const steps = add(details, "ol", "");
+    for (const step of route.steps) {
+      const place = step.type === "WALKING" && step.from && step.from === step.to
+        ? step.from + "에서 환승 걷기" : [step.from, step.to].filter(Boolean).join(" → ");
+      const text = [styles[step.type]?.label || step.type, step.vehicles.join(", "), place, step.minutes + "분"];
+      add(steps, "li", text.filter(Boolean).join(" · "));
+    }
+    const actions = add(body, "div", "");
+    actions.className = "go-route-actions";
+    routes.forEach((other, i) => {
+      if (i !== index) button(actions, "다른 경로 · 약 " + other.minutes + "분", () => {
+        showRoute(routes, i);
+        $("route-title").focus();
+      });
+    });
+    if (route.url?.startsWith("https://map.kakao.com/")) {
+      const link = add(actions, "a", "카카오맵에서 보기 ↗");
+      link.className = "go-button";
+      link.href = route.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+    button(actions, "다시 조회", () => loadRoute(active));
+    $("route-card").hidden = false;
+    drawRoute();
+  }
+
+  async function loadRoute(rule) {
+    const id = ++requestId;
+    active = rule;
+    shownRoute = null;
+    followLocation = false;
+    drawRoute();
+    if (map && !position) map.setCenter(new maps.LatLng(cityHall.latitude, cityHall.longitude));
+    showPosition();
+    for (const [i, choice] of [...$("route-choices").children].entries()) {
+      choice.setAttribute("aria-pressed", rules[i] === rule);
+    }
+    $("route-card").hidden = true;
+    $("retry-route").hidden = true;
+    status("route-status", rule.name + "까지 가는 길을 찾고 있어요.");
+    const point = p => ({lat: p.lat, lng: p.lng});
+    try {
+      const data = await getData("{% url 'go_route' %}", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value},
+        body: JSON.stringify({start: point(rule.start), end: point(rule.end)})
+      });
+      if (id !== requestId) return;
+      status("route-status", data.routes.length ? "" : data.message);
+      if (data.routes.length) showRoute(data.routes, 0);
+      else $("retry-route").hidden = false;
+    } catch (error) {
+      if (id !== requestId) return;
+      status("route-status", error.message);
+      $("retry-route").hidden = false;
+    }
+  }
+
+  $("route-title").tabIndex = -1;
+  $("locate").addEventListener("click", () => locate(true));
+  $("retry-route").addEventListener("click", () => loadRoute(active));
+  $("fold-route").addEventListener("click", () => {
+    const body = $("route-body");
+    body.hidden = !body.hidden;
+    $("fold-route").textContent = body.hidden ? "펼치기" : "접기";
+    $("fold-route").setAttribute("aria-expanded", !body.hidden);
+    followLocation = false;
+    fitRoute();
+  });
+  const observer = new ResizeObserver(fitRoute);
+  observer.observe($("go-bottom"));
+  observer.observe($("go-map"));
+  observer.observe(document.querySelector(".go-map-status"));
+
+  let storageError = false;
+  try {
+    rules = readRules();
+  } catch {
+    storageError = true;
+  }
+  const choices = $("route-choices");
+  for (const rule of rules) button(choices, rule.name, () => loadRoute(rule)).setAttribute("aria-pressed", "false");
+  choices.hidden = !rules.length;
+  if (!rules.length) $("manage").textContent = "장소 등록";
+  const match = matchingRule(rules);
+  if (match) loadRoute(match);
+  else if (storageError) status("route-status", "저장한 장소를 읽지 못했어요.");
+  else status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." :
+    "자주 가는 곳을 등록하면 켜자마자 길을 보여 드려요.");
+  startMap();
+  locate();
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+  });
+})();
+</script>
+{% endblock %}

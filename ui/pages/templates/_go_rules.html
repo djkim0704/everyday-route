@@ -1,0 +1,55 @@
+{# 장소 관리와 지도 화면이 같이 쓰는 저장 형식, 시각 판정, 화면 도우미 #}
+  const key = "go-rules";
+  const days = {Mon: "월", Tue: "화", Wed: "수", Thu: "목", Fri: "금", Sat: "토", Sun: "일"};
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Seoul", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+  function validPlace(p) {
+    return p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      && p.lat >= 33 && p.lat <= 39 && p.lng >= 124 && p.lng <= 132;
+  }
+
+  function validRule(r) {
+    const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    return r && typeof r.name === "string" && r.name.trim() && validPlace(r.start) && validPlace(r.end)
+      && Array.isArray(r.days) && r.days.length && r.days.every(day => Object.hasOwn(days, day))
+      && typeof r.from === "string" && typeof r.until === "string"
+      && time.test(r.from) && time.test(r.until) && r.from < r.until;
+  }
+
+  function readRules() {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(saved) ? saved.filter(validRule) : [];
+  }
+
+  function matchingRule(rules) {
+    const now = Object.fromEntries(clock.formatToParts(new Date()).map(p => [p.type, p.value]));
+    const time = now.hour + ":" + now.minute;
+    return rules.filter(r => r.days.includes(now.weekday) && r.from <= time && time < r.until)
+      .sort((a, b) => b.from.localeCompare(a.from))[0];
+  }
+
+  function add(parent, tag, value) {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    parent.append(el);
+    return el;
+  }
+
+  function button(parent, label, click, style = "go-button") {
+    const el = add(parent, "button", label);
+    el.type = "button";
+    el.className = style;
+    el.addEventListener("click", click);
+    return el;
+  }
+
+  async function getData(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.error) {
+      throw new Error(data?.error || "정보를 받지 못했어요. 다시 시도해 주세요.");
+    }
+    return data;
+  }
+

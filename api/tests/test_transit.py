@@ -79,6 +79,25 @@ class TransitTest(unittest.TestCase):
             transit.URL, params={"start_x": 126.97, "start_y": 37.55, "end_x": 127.02, "end_y": 37.49},
             headers={"Authorization": "KakaoAK fake-key"}, timeout=8)
 
+    def test_step_points(self):
+        for path, expected in [
+            ({"points": [[126.97, 37.55], [127.02, 37.49]]}, [[126.97, 37.55], [127.02, 37.49]]),
+            (None, []),
+            ("잘못된 path", []),
+            ({"points": [[126.97, 37.55], ["127.02", 37.49]]}, []),
+            ({"points": [[126.97, 37.55], [127.02, 37.49, 0]]}, []),
+            ({"points": [[126.97, 37.55], [181, 37.49]]}, []),
+        ]:
+            with self.subTest(path=path):
+                found = route(600, "100")
+                if path is not None:
+                    found["steps"][1]["path"] = path
+                self.reply({"status": "OK", "routes": [found]})
+                result = self.at(12)[0]
+                self.assertEqual(result["steps"][0]["points"], [])
+                self.assertEqual(result["steps"][1]["points"], expected)
+                self.assertEqual(result["first"]["vehicles"], ["100"])
+
     def test_untrusted_link_and_only_night_routes(self):
         self.reply({"status": "OK", "properties": {"landingURL": "https://map.kakao.com.example/"},
                     "routes": [route(900, "N75(심야)")]})

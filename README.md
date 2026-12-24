@@ -16,7 +16,7 @@ api/                FastAPI (8001)
     judge.py          판정할 줄을 코드로 판정: 서비스의 받는 사람(for)마다, 조건마다 충족/불충족/모름 → 해당 · 해당 안 됨 (모름은 거르지 않고 depends 로 남겨 결과 탭으로)
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
     places.py         카카오 로컬 검색: 지도에서 가까운 신청 기관 찾기 · 자주 가는 길의 장소 등록
-    transit.py        카카오 대중교통 경로 조회 · 한국 시각에 맞춰 심야 버스 거르기
+    transit.py        카카오 대중교통 경로·지도 좌표 조회 · 한국 시각에 맞춰 심야 버스 거르기
     store.py          서비스 데이터: 고른 지역(기관 코드) + 전국(중앙부처 · 공공기관) 서비스와 지원조건 코드를 정부24 API 로 그때 받아 메모리에 하루 보관, 상세는 열 때 하나씩, sheet_rows 용 전국 전체(load_all). 실패하면 502
     rules/corrections.csv 보정표 (구글 시트에서 내려받아 덮어씀)
   scripts/          사람이 직접 돌리는 명령: sheet_rows(보정표에 넣을 다음 서비스 N개 CSV) · bench(예시 판정을 기준과 비교) · build_regions(지역 표 다시 만들기)
@@ -25,7 +25,7 @@ ui/                 Django (8000), DB 없음
   manage.py
   config/           settings.py · urls.py · wsgi.py
   pages/            views.py(화면 연결) · urls.py · api.py(api 호출 함수)
-    templates/        base · index(입력 트리) · results(결과: 목록|지도 탭) · _results_body(판정이 끝난 결과 본문) · detail(상세) · go(자주 가는 길)
+    templates/        base · index(입력 트리) · results(결과: 목록|지도 탭) · _results_body(판정이 끝난 결과 본문) · detail(상세) · home(지도 첫 화면) · go(장소 관리) · _go_rules(기기 저장·시간대 판정)
     css/              app.css
 bench/              cases.json(예시 상황) · baseline.json(기준 결과) · runs/(측정 기록, git 제외)
 docs/               설명 그림 png · src/(그림을 만드는 html)
@@ -38,12 +38,13 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 ## 주소
 | 화면 (ui, 8000) | 부르는 api (8001) | 하는 일 |
 |---|---|---|
-| `/` 입력 (트리) | `GET /options` | 고를 수 있는 지역(시도 → 시군구) · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
+| `/benefits` 지원금 입력 (트리) | `GET /options` | 고를 수 있는 지역(시도 → 시군구) · 받는 사람 · 사람마다 묻는 것 · 우리 집 · 소득 구간 |
 | `/results` 결과 (목록 \| 지도 탭 `?view=map`, 모르는 정보별 탭 `?only=`, 소득 구간 필터 `?inc=`) | `POST /results` | 고른 지역 · 전국 서비스를 받아 두고(store, 하루) 코드로 거른 뒤(1차) 보정표로 다시 걸러(2차) `job_id` · 결과(`searched` 1차 수 · `corrected` 보정표로 본 수 · `unchecked` 보정표에 없어 숨긴 수) (같은 상황 · 같은 보정표면 1시간 동안 같은 작업) |
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 시군구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 보정표 조건(`checked` 보정표로 봤는지 · `memo`) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
-| `/go` 자주 가는 길 | — | 이 기기에 저장한 요일 · 시간에 맞춰 예상 대중교통 경로 표시 |
+| `/` 지도 첫 화면 | `POST /routes` | 현재 위치 표시 · 시간에 맞는 등록 경로 조회 · 지도에 단계별 경로 표시 |
+| `/go` 장소 관리 | — | 장소 · 요일 · 시간 등록 및 삭제 (기기에 저장) |
 | `/go/places?q=` | `GET /places?q=` | 등록할 장소 이름 검색 (최대 5개) |
 | `POST /go/route` | `POST /routes` | 출발 · 도착 좌표로 경로 조회 (최대 3개, 실시간 도착 미반영) |
 
@@ -86,6 +87,6 @@ uv run --no-project --with-requirements requirements.txt --env-file .env uvicorn
 cd ui && API_BASE=http://127.0.0.1:8001 uv run --no-project --with-requirements ../requirements.txt --env-file ../.env python manage.py runserver 8000
 ```
 
-키 (.env, 실행할 때 환경변수로 들어감 · 코드는 os.environ 만 읽음): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(장소·기관 검색과 대중교통 경로, api) · `KAKAO_JS_KEY`(지도 화면, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록).
+키 (.env, 실행할 때 환경변수로 들어감 · 코드는 os.environ 만 읽음): `DATA_GO_KR_KEY`(데이터) · `KAKAO_REST_KEY`(장소·기관 검색과 대중교통 경로, api) · `KAKAO_JS_KEY`(첫 화면과 지원금 지도, ui · 카카오 콘솔 Web 도메인에 http://localhost:8000 등록).
 
 결과 화면 위 점선 상자: 1차로 거른 수 · 보정표로 다시 본 수 · 보정 전 수 (막대는 보정표로 본 비율).

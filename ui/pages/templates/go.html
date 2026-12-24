@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% block title %}자주 가는 길{% endblock %}
 {% block content %}
-<div class="go">
-  <div class="top"><h1>자주 가는 길</h1></div>
-  <p id="route-status" aria-live="polite"></p>
-  <section id="route-card" class="card" aria-label="대중교통 경로" hidden></section>
-  <button id="retry-route" class="btn line sm" type="button" hidden>다시 조회</button>
-
-  <section id="saved-rules" hidden>
-    <h2>등록한 곳</h2>
+<main class="go go-manage">
+  <header class="go-heading">
+    <a class="go-button" href="{% url 'home' %}">‹ 지도</a>
+    <h1>자주 가는 곳</h1>
+  </header>
+  <section class="go-panel" aria-labelledby="saved-title">
+    <h2 id="saved-title">등록한 곳</h2>
+    <p id="no-rules">등록한 곳이 없어요.</p>
     <ul id="rule-list"></ul>
-    <button id="clear-rules" class="btn line sm" type="button">전부 지우기</button>
+    <button id="clear-rules" class="go-button go-danger" type="button" hidden>전부 지우기</button>
   </section>
 
-  <h2>가는 곳 등록</h2>
+  <section class="go-panel" aria-labelledby="add-title">
+  <h2 id="add-title">가는 곳 등록</h2>
   <form id="go-form">
-    {% csrf_token %}
     <label class="label" for="rule-name">이름</label>
     <input class="input" id="rule-name" placeholder="예: 회사" maxlength="50" required>
 
@@ -23,7 +23,7 @@
       <label class="label" for="start-search">출발지</label>
       <div class="row">
         <input class="input" id="start-search" maxlength="100">
-        <button class="btn line" type="button">검색</button>
+        <button class="go-button" type="button">검색</button>
       </div>
       <p class="place-status" aria-live="polite"></p>
       <ul class="place-list"></ul>
@@ -32,7 +32,7 @@
       <label class="label" for="end-search">도착지</label>
       <div class="row">
         <input class="input" id="end-search" maxlength="100">
-        <button class="btn line" type="button">검색</button>
+        <button class="go-button" type="button">검색</button>
       </div>
       <p class="place-status" aria-live="polite"></p>
       <ul class="place-list"></ul>
@@ -40,6 +40,11 @@
 
     <fieldset>
       <legend class="label">요일</legend>
+      <div class="day-presets" aria-label="요일 한 번에 고르기">
+        <button type="button" class="go-button" data-days="Mon Tue Wed Thu Fri">평일</button>
+        <button type="button" class="go-button" data-days="Sat Sun">주말</button>
+        <button type="button" class="go-button" data-days="Mon Tue Wed Thu Fri Sat Sun">매일</button>
+      </div>
       <div class="chips">
         <label class="chip"><input type="checkbox" name="day" value="Mon"><span>월</span></label>
         <label class="chip"><input type="checkbox" name="day" value="Tue"><span>화</span></label>
@@ -55,73 +60,22 @@
       <div><label class="label" for="rule-until">끝 시각</label><input class="input" id="rule-until" type="time" required></div>
     </div>
     <p id="save-status" aria-live="polite"></p>
-    <button class="btn" type="submit">이 기기에 저장</button>
+    <button class="go-button go-primary" type="submit">저장</button>
+    <a id="open-map" class="go-button" href="{% url 'home' %}" hidden>지도로 돌아가기</a>
   </form>
-</div>
+  </section>
+</main>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
+  {% include "_go_rules.html" %}
   const form = $("go-form");
-  const key = "go-rules";
-  const days = {Mon: "월", Tue: "화", Wed: "수", Thu: "목", Fri: "금", Sat: "토", Sun: "일"};
-  const types = {BUS: "버스", SUBWAY: "지하철", WALKING: "도보"};
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Seoul", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  });
   const picked = {};
   let rules = [];
-  let active = null;
-  let requestId = 0;
-
-  function validPlace(p) {
-    return p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lng)
-      && p.lat >= 33 && p.lat <= 39 && p.lng >= 124 && p.lng <= 132;
-  }
-
-  function validRule(r) {
-    const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-    return r && typeof r.name === "string" && r.name.trim() && validPlace(r.start) && validPlace(r.end)
-      && Array.isArray(r.days) && r.days.length && r.days.every(day => Object.hasOwn(days, day))
-      && typeof r.from === "string" && typeof r.until === "string"
-      && time.test(r.from) && time.test(r.until) && r.from < r.until;
-  }
-
   try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(saved)) rules = saved.filter(validRule);
+    rules = readRules();
   } catch {
     $("save-status").textContent = "저장한 장소를 읽지 못했어요.";
-  }
-
-  function matchingRule() {
-    const now = Object.fromEntries(clock.formatToParts(new Date()).map(p => [p.type, p.value]));
-    const time = now.hour + ":" + now.minute;
-    return rules.filter(r => r.days.includes(now.weekday) && r.from <= time && time < r.until)
-      .sort((a, b) => b.from.localeCompare(a.from))[0];
-  }
-
-  function add(parent, tag, value) {
-    const el = document.createElement(tag);
-    el.textContent = value;
-    parent.append(el);
-    return el;
-  }
-
-  function button(parent, label, click, style = "btn line sm") {
-    const el = add(parent, "button", label);
-    el.type = "button";
-    el.className = style;
-    el.addEventListener("click", click);
-    return el;
-  }
-
-  async function getData(url, options) {
-    const response = await fetch(url, options);
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data || data.error) {
-      throw new Error(data?.error || "정보를 받지 못했어요. 다시 시도해 주세요.");
-    }
-    return data;
   }
 
   for (const box of document.querySelectorAll("[data-place]")) {
@@ -177,90 +131,23 @@
     form.addEventListener("reset", clear);
   }
 
-  function fareText(fare) {
-    const won = number => number.toLocaleString("ko-KR") + "원";
-    if (Number.isFinite(fare.value)) return won(fare.value);
-    if (Number.isFinite(fare.min) && Number.isFinite(fare.max)) return won(fare.min) + " ~ " + won(fare.max);
-    return "정보 없음";
-  }
-
-  function showRoute(rule, routes, index) {
-    const route = routes[index];
-    const card = $("route-card");
-    card.replaceChildren();
-    add(card, "h2", rule.name + "까지 약 " + route.minutes + "분");
-    add(card, "p", "환승 " + route.transfers + "회 · 요금 " + fareText(route.fare));
-    if (route.first) {
-      add(card, "p", "첫 승차 · " + [route.first.stop, route.first.vehicles.join(", ")].filter(Boolean).join(" · "));
-    }
-    add(card, "p", "실시간 도착은 반영하지 않은 예상 시간이에요.");
-    const steps = add(card, "ol", "");
-    for (const step of route.steps) {
-      const detail = [types[step.type] || step.type, step.vehicles.join(", "),
-        [step.from, step.to].filter(Boolean).join(" → "), step.minutes + "분"];
-      add(steps, "li", detail.filter(Boolean).join(" · "));
-    }
-    if (route.url?.startsWith("https://map.kakao.com/")) {
-      const link = add(card, "a", "카카오맵에서 보기 ↗");
-      link.href = route.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-    }
-    routes.forEach((other, i) => {
-      if (i !== index) button(card, "다른 경로 · 약 " + other.minutes + "분", () => showRoute(rule, routes, i));
-    });
-    card.hidden = false;
-  }
-
-  function showChoices() {
-    $("saved-rules").hidden = !rules.length;
+  function showRules() {
+    $("no-rules").hidden = rules.length > 0;
+    $("clear-rules").hidden = !rules.length;
     const list = $("rule-list");
     list.replaceChildren();
     for (const rule of rules) {
-      const li = add(list, "li", "");
-      const choose = button(li, rule.name, () => loadRoute(rule), "btn line");
-      choose.setAttribute("aria-pressed", rule === active ? "true" : "false");
-      button(li, "삭제", () => saveRules(rules.filter(r => r !== rule)), "btn line");
-      li.lastChild.setAttribute("aria-label", rule.name + " 삭제");
-      add(li, "small", rule.days.map(day => days[day]).join("·") + " " + rule.from + "–" + rule.until);
+      const row = add(list, "li", "");
+      const info = add(row, "div", "");
+      add(info, "strong", rule.name);
+      add(info, "p", rule.start.name + " → " + rule.end.name);
+      add(info, "p", rule.days.map(day => days[day]).join("·") + " " + rule.from + "–" + rule.until);
+      button(row, "삭제", () => saveRules(rules.filter(r => r !== rule), "등록한 곳을 지웠어요."),
+        "go-button go-danger").setAttribute("aria-label", rule.name + " 삭제");
     }
   }
 
-  function idle() {
-    requestId++;
-    active = null;
-    $("route-card").hidden = true;
-    $("route-card").replaceChildren();
-    $("retry-route").hidden = true;
-    $("route-status").textContent = rules.length ? "등록한 곳을 누르면 경로를 보여 드려요." : "";
-    showChoices();
-  }
-
-  async function loadRoute(rule) {
-    const id = ++requestId;
-    active = rule;
-    showChoices();
-    $("route-card").hidden = true;
-    $("retry-route").hidden = true;
-    $("route-status").textContent = rule.name + "까지 가는 길을 찾는 중이에요.";
-    const point = p => ({lat: p.lat, lng: p.lng});
-    try {
-      const data = await getData("{% url 'go_route' %}", {
-        method: "POST",
-        headers: {"Content-Type": "application/json", "X-CSRFToken": form.elements.csrfmiddlewaretoken.value},
-        body: JSON.stringify({start: point(rule.start), end: point(rule.end)})
-      });
-      if (id !== requestId) return;
-      $("route-status").textContent = data.routes.length ? rule.name + " 경로를 찾았어요." : data.message;
-      if (data.routes.length) showRoute(rule, data.routes, 0);
-    } catch (err) {
-      if (id === requestId) $("route-status").textContent = err.message;
-    } finally {
-      if (id === requestId) $("retry-route").hidden = false;
-    }
-  }
-
-  function saveRules(next, message = "") {
+  function saveRules(next, message) {
     try {
       if (next.length) localStorage.setItem(key, JSON.stringify(next));
       else localStorage.removeItem(key);
@@ -270,9 +157,15 @@
     }
     rules = next;
     $("save-status").textContent = message;
-    if (active && rules.includes(active)) showChoices();
-    else idle();
+    showRules();
     return true;
+  }
+
+  for (const preset of form.querySelectorAll("[data-days]")) {
+    preset.addEventListener("click", () => {
+      const chosen = preset.dataset.days.split(" ");
+      for (const day of form.querySelectorAll("[name=day]")) day.checked = chosen.includes(day.value);
+    });
   }
 
   form.addEventListener("submit", event => {
@@ -291,16 +184,15 @@
     }
     if (saveRules([...rules, rule], "이 기기에 저장했어요.")) {
       form.reset();
-      const match = matchingRule();
-      if (match && match !== active) loadRoute(match);
+      $("open-map").hidden = false;
+      $("open-map").focus();
     }
   });
 
-  $("clear-rules").addEventListener("click", () => saveRules([], "등록한 곳을 모두 지웠어요."));
-  $("retry-route").addEventListener("click", () => loadRoute(active));
-  const match = matchingRule();
-  if (match) loadRoute(match);
-  else idle();
+  $("clear-rules").addEventListener("click", () => {
+    if (window.confirm("이 기기에 등록한 곳을 모두 지울까요?")) saveRules([], "등록한 곳을 모두 지웠어요.");
+  });
+  showRules();
 })();
 </script>
 {% endblock %}
