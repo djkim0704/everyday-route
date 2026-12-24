@@ -22,13 +22,20 @@
     <section id="go-sheet" class="go-sheet" aria-label="등록한 곳과 경로">
       <div class="go-strip">
         <div id="route-choices" class="go-choices" role="group" aria-label="등록한 목적지" hidden></div>
+        <p id="empty-rules" class="go-note" hidden>자주 가는 곳을 등록하면 켜자마자 길을 보여 드려요.</p>
         <a id="manage" class="go-button" href="{% url 'go' %}">추가 · 관리</a>
       </div>
       <div id="go-sheet-content" class="go-sheet-content">
         <p id="route-status" role="status"></p>
         <section id="route-card" aria-label="대중교통 경로" hidden>
+          <div class="go-route-filters" role="group" aria-label="교통수단" aria-describedby="route-kinds-note">
+            <button class="go-button" type="button" data-kind="ALL" aria-pressed="true">전체</button>
+            <button class="go-button" type="button" data-kind="BUS" aria-pressed="false">버스</button>
+            <button class="go-button" type="button" data-kind="SUBWAY" aria-pressed="false">지하철</button>
+          </div>
+          <p id="route-kinds-note" class="go-note" role="status"></p>
           <div class="go-route-heading">
-            <h2 id="route-title"></h2>
+            <h2 id="route-title" aria-live="polite"></h2>
             <button id="fold-route" class="go-button" type="button" aria-expanded="false" aria-controls="route-body">펼치기</button>
           </div>
           <div id="route-summary"></div>
@@ -203,6 +210,36 @@
     return "정보 없음";
   }
 
+  const filters = [...document.querySelectorAll("[data-kind]")];
+  let allRoutes = [];
+
+  function rides(route) {
+    return route.steps.filter(step => step.type === "BUS" || step.type === "SUBWAY").map(step => {
+      const names = step.vehicles;
+      const extra = step.type === "BUS" && names.length > 3 ? " 외 " + (names.length - 2) : "";
+      const label = (extra ? names.slice(0, 2) : names).join(" · ") + extra;
+      return {type: step.type, label: step.type === "BUS" && label ? "버스 " + label : label || styles[step.type].label};
+    });
+  }
+
+  function selectKind(kind) {
+    const available = new Set(allRoutes.map(route => route.kind));
+    const missing = [];
+    for (const filter of filters) {
+      const value = filter.dataset.kind;
+      filter.disabled = value !== "ALL" && !available.has(value);
+      filter.setAttribute("aria-pressed", value === kind);
+      if (filter.disabled) missing.push(filter.textContent + "만");
+    }
+    status("route-kinds-note", missing.length ? missing.join("·") + " 타는 경로가 없어요." : "");
+    const routes = kind === "ALL" ? allRoutes : allRoutes.filter(route => route.kind === kind);
+    showRoute(routes.slice(0, 3), 0);
+  }
+
+  for (const filter of filters) {
+    filter.addEventListener("click", () => selectKind(filter.dataset.kind));
+  }
+
   function showRoute(routes, index) {
     shownRoute = routes[index];
     followLocation = false;
@@ -213,12 +250,23 @@
     summary.replaceChildren();
     $("route-title").textContent = active.name + "까지 약 " + route.minutes + "분";
     add(summary, "p", active.start.name + "에서 출발 · 환승 " + route.transfers + "회 · 요금 " + fareText(route.fare));
-    if (route.first) {
-      add(summary, "p", "첫 승차 · " + [route.first.stop, route.first.vehicles.join(", ")].filter(Boolean).join(" · "));
+    const sequence = rides(route);
+    if (sequence.length) {
+      const list = add(summary, "ol", "");
+      list.className = "go-rides";
+      list.setAttribute("role", "list");
+      list.setAttribute("aria-label", "타는 순서");
+      for (const {type, label} of sequence) {
+        const row = add(list, "li", "");
+        if (list.children.length > 1) add(row, "span", "→").setAttribute("aria-hidden", "true");
+        const tag = add(row, "span", label);
+        tag.className = "go-ride";
+        tag.style.color = styles[type].color;
+      }
     }
-    const details = add(body, "details", "");
-    add(details, "summary", "단계별 안내");
-    const steps = add(details, "ol", "");
+    if (route.first?.stop) add(body, "p", "첫 승차 · " + route.first.stop);
+    add(body, "h3", "단계별 안내");
+    const steps = add(body, "ol", "");
     for (const step of route.steps) {
       const place = step.type === "WALKING" && step.from && step.from === step.to
         ? step.from + "에서 환승 걷기" : [step.from, step.to].filter(Boolean).join(" → ");
@@ -228,7 +276,9 @@
     const actions = add(body, "div", "");
     actions.className = "go-route-actions";
     routes.forEach((other, i) => {
-      if (i !== index) button(actions, "다른 경로 · 약 " + other.minutes + "분", () => {
+      if (i === index) return;
+      const sequence = rides(other).map(ride => ride.label).join(" → ");
+      button(actions, other.minutes + "분" + (sequence ? " · " + sequence : ""), () => {
         showRoute(routes, i);
         $("route-title").focus();
       });
@@ -263,7 +313,8 @@
       const data = await postData("{% url 'go_route' %}", {start: point(rule.start), end: point(rule.end)});
       if (id !== requestId) return;
       status("route-status", data.routes.length ? "" : data.message);
-      if (data.routes.length) showRoute(data.routes, 0);
+      allRoutes = data.routes;
+      if (allRoutes.length) selectKind("ALL");
       else $("retry-route").hidden = false;
     } catch (error) {
       if (id !== requestId) return;
@@ -366,8 +417,7 @@
     const pending = selectedEnd && !active;
     resetSearch();
     if (pending) {
-      status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." :
-        "자주 가는 곳을 등록하면 켜자마자 길을 보여 드려요.");
+      status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." : "");
       drawRoute();
       showPosition();
     }
@@ -404,12 +454,15 @@
     button(choices, label, () => { resetSearch(); loadRoute(rule); }).setAttribute("aria-pressed", "false");
   }
   choices.hidden = !rules.length;
-  if (!rules.length) $("manage").textContent = "장소 등록";
+  if (!rules.length) {
+    $("manage").textContent = "장소 등록";
+    $("manage").classList.add("go-primary");
+    $("empty-rules").hidden = storageError;
+  }
   const match = matchingRule(rules, now);
   if (match) loadRoute(match);
   else if (storageError) status("route-status", "저장한 장소를 읽지 못했어요.");
-  else status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." :
-    "자주 가는 곳을 등록하면 켜자마자 길을 보여 드려요.");
+  else if (rules.length) status("route-status", "등록한 곳을 골라 경로를 확인하세요.");
   startMap();
   locate();
   window.addEventListener("pageshow", event => {

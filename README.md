@@ -47,7 +47,7 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | `/` 지도 첫 화면 | `POST /routes` | 현재 위치 표시 · 등록한 출발 시각 전후 30분에 경로 조회 · 목적지 검색 |
 | `/go` 장소 관리 | — | 장소 · 요일 반복 또는 하루 일정 · 출발 시각 등록 및 삭제 (기기에 저장) |
 | `/go/places?q=` | `GET /places?q=` | 장소 이름 검색 (최대 5개) |
-| `POST /go/route` | `POST /routes` | 출발 · 도착 좌표로 경로 조회 (최대 3개, 실시간 도착 미반영) |
+| `POST /go/route` | `POST /routes` | 출발 · 도착 좌표로 경로 조회 (전체 · 버스만 · 지하철만 각각 빠른 3개, 중복 제외 최대 9개, 실시간 도착 미반영) |
 | `POST /go/parse` | `POST /schedules/parse` | 말로 적은 문장을 읽어 등록 폼 채우기 |
 
 에러는 `{"error": "메시지"}` + 4xx/5xx.

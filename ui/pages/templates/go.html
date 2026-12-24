@@ -18,7 +18,7 @@
   <form id="go-form">
     {% csrf_token %}
     <div class="go-speech">
-      <label class="label" for="speech">말로 적기</label>
+      <h3><label for="speech">말로 적기</label></h3>
       <div class="row">
         <input class="input" id="speech" maxlength="200" placeholder="예: 다음 주 수요일 3시 치과" aria-describedby="speech-note">
         <button id="parse" class="go-button" type="button">읽기</button>
@@ -26,8 +26,11 @@
       <p id="speech-note" class="go-note">적은 문장은 OpenAI로 보내요.</p>
       <p id="parse-status" role="status"></p>
     </div>
-    <label class="label" for="rule-name">이름</label>
-    <input class="input" id="rule-name" placeholder="예: 회사" maxlength="50" required>
+    <h3>직접 입력</h3>
+    <div>
+      <label class="label" for="rule-name">이름</label>
+      <input class="input" id="rule-name" placeholder="예: 회사" maxlength="50" required>
+    </div>
 
     <div data-place="start">
       <label class="label" for="start-search">출발지</label>

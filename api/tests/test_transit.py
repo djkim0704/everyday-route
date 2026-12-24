@@ -79,6 +79,26 @@ class TransitTest(unittest.TestCase):
             transit.URL, params={"start_x": 126.97, "start_y": 37.55, "end_x": 127.02, "end_y": 37.49},
             headers={"Authorization": "KakaoAK fake-key"}, timeout=8)
 
+    def test_fastest_overall_and_by_transport(self):
+        incoming = []
+        for minutes in range(1, 12):
+            entry = route(minutes * 60, str(minutes), other_bus=["2호선"] if minutes <= 3 else None)
+            entry["properties"]["type"] = "BUS"
+            if minutes <= 3 or minutes % 2:
+                entry["steps"][-1]["properties"]["type"] = "SUBWAY"
+            incoming.append(entry)
+        self.reply({"status": "OK", "routes": incoming[::-1]})
+        routes = self.at(12)
+        self.assertEqual([r["minutes"] for r in routes], list(range(1, 10)))
+        self.assertEqual([r["kind"] for r in routes], ["MIXED"] * 3 + ["BUS", "SUBWAY"] * 3)
+
+    def test_transport_already_in_overall_is_counted_once(self):
+        subway = route(600, "1호선")
+        subway["steps"][1]["properties"]["type"] = "SUBWAY"
+        self.reply({"status": "OK", "routes": [route(i * 60, "101") for i in range(1, 5)] + [subway]})
+        self.assertEqual([(r["minutes"], r["kind"]) for r in self.at(12)],
+                         [(1, "BUS"), (2, "BUS"), (3, "BUS"), (10, "SUBWAY")])
+
     def test_step_points(self):
         for path, expected in [
             ({"points": [[126.97, 37.55], [127.02, 37.49]]}, [[126.97, 37.55], [127.02, 37.49]]),

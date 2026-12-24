@@ -77,17 +77,25 @@ def get(start: dict, end: dict, now: datetime) -> dict:
     if not isinstance(url, str) or not url.startswith("https://map.kakao.com/"):
         url = None
     routes = []
+    by_kind = {"BUS": 0, "SUBWAY": 0}
     for route in sorted(data["routes"], key=lambda x: x["properties"]["totalTime"]):
         steps = [_step(s, night) for s in route["steps"]]
         if None in steps:
             continue
-        first = next((s for s in steps if s["type"] in ("BUS", "SUBWAY")), None)
+        rides = [s for s in steps if s["type"] in by_kind]
+        ride_types = {s["type"] for s in rides}
+        kind = rides[0]["type"] if len(ride_types) == 1 else "MIXED"
+        if len(routes) >= 3 and by_kind.get(kind, 3) >= 3:
+            continue
+        if kind in by_kind:
+            by_kind[kind] += 1
+        first = rides[0] if rides else None
         p = route["properties"]
         fare = p.get("fare") or {}
-        routes.append({"minutes": ceil(p["totalTime"] / 60), "transfers": p["transfers"],
+        routes.append({"kind": kind, "minutes": ceil(p["totalTime"] / 60), "transfers": p["transfers"],
                        "fare": {k: fare[k] for k in ("value", "min", "max") if k in fare},
                        "first": {"stop": first["from"], "vehicles": first["vehicles"]} if first else None,
                        "steps": steps, "url": url})
-        if len(routes) == 3:
+        if len(routes) >= 3 and all(count >= 3 for count in by_kind.values()):
             break
     return {"routes": routes, "message": None if routes else NO_ROUTE["NO_RESULTS"]}
