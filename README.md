@@ -17,6 +17,7 @@ api/                FastAPI (8001)
     detail.py         지원금 하나의 상세 (서류 · 신청 주소 · 문의처 · 법령)
     places.py         카카오 로컬 검색: 지도에서 가까운 신청 기관 찾기 · 자주 가는 길의 장소 등록
     transit.py        카카오 대중교통 경로·지도 좌표 조회 · 한국 시각에 맞춰 심야 버스 거르기
+    schedule.py       말로 적은 일정 읽기 (로컬 Codex 시연용)
     store.py          서비스 데이터: 고른 지역(기관 코드) + 전국(중앙부처 · 공공기관) 서비스와 지원조건 코드를 정부24 API 로 그때 받아 메모리에 하루 보관, 상세는 열 때 하나씩, sheet_rows 용 전국 전체(load_all). 실패하면 502
     rules/corrections.csv 보정표 (구글 시트에서 내려받아 덮어씀)
   scripts/          사람이 직접 돌리는 명령: sheet_rows(보정표에 넣을 다음 서비스 N개 CSV) · bench(예시 판정을 기준과 비교) · build_regions(지역 표 다시 만들기)
@@ -43,10 +44,11 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | `/results?view=map` 지도 탭 · `/results/map?job=&lat=&lng=` | `GET /results/jobs/{job_id}/map?lat=&lng=` | 내 위치(없으면 시군구청) 근처에서 결과 지원금을 신청할 곳을 종류마다 가장 가까운 곳 하나씩 + 지원금 목록 · 온라인만 · 곳 모름 |
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 보정표 조건(`checked` 보정표로 봤는지 · `memo`) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
-| `/` 지도 첫 화면 | `POST /routes` | 현재 위치 표시 · 시간에 맞는 등록 경로 조회 · 지도에 단계별 경로 표시 |
-| `/go` 장소 관리 | — | 장소 · 요일 반복 또는 하루 일정 · 시간 등록 및 삭제 (기기에 저장) |
-| `/go/places?q=` | `GET /places?q=` | 등록할 장소 이름 검색 (최대 5개) |
+| `/` 지도 첫 화면 | `POST /routes` | 현재 위치 표시 · 등록한 출발 시각 전후 30분에 경로 조회 · 목적지 검색 |
+| `/go` 장소 관리 | — | 장소 · 요일 반복 또는 하루 일정 · 출발 시각 등록 및 삭제 (기기에 저장) |
+| `/go/places?q=` | `GET /places?q=` | 장소 이름 검색 (최대 5개) |
 | `POST /go/route` | `POST /routes` | 출발 · 도착 좌표로 경로 조회 (최대 3개, 실시간 도착 미반영) |
+| `POST /go/parse` | `POST /schedules/parse` | 말로 적은 문장을 읽어 등록 폼 채우기 |
 
 에러는 `{"error": "메시지"}` + 4xx/5xx.
 
@@ -75,6 +77,10 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | 지도의 신청할 곳 (주민센터 · 시군구청 · 보건소 …) | 카카오 로컬 키워드 검색 (검색 결과를 프로세스 메모리에 24시간 재사용) |
 
 ## 실행
+
+- 현재 위치는 직접 검색한 목적지의 경로를 조회할 때만 POST 본문으로 보내고 저장하지 않는다. 등록한 경로는 등록 출발지를 쓴다.
+- 실행 중 LLM은 `/go`에서 사용자가 ‘읽기’를 눌렀을 때만 사용한다. 이 컴퓨터의 Codex 로그인을 사용하는 시연 기능이며 Docker·배포 환경에서는 동작하지 않는다. 앱을 열 때는 LLM을 부르지 않는다.
+
 ```
 docker compose up --build
 ```

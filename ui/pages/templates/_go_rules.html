@@ -16,12 +16,26 @@
     return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === date ? value : null;
   }
 
-  function dateOrder(a, b) {
-    return a.date.localeCompare(b.date) || a.from.localeCompare(b.from);
+  function minutes(time) {
+    const [hour, minute] = time.split(":").map(Number);
+    return hour * 60 + minute;
   }
 
-  function upcomingRules(rules, today) {
-    const dated = rules.filter(r => r.date >= today).sort(dateOrder);
+  const departure = rule => Object.hasOwn(rule, "at") ? rule.at : rule.from;
+
+  function timeLabel(time) {
+    const hour = Number(time.slice(0, 2));
+    return (hour < 12 ? "오전 " : "오후 ") + (hour % 12 || 12) + ":" + time.slice(3);
+  }
+
+  function dateOrder(a, b) {
+    return a.date.localeCompare(b.date) || departure(a).localeCompare(departure(b));
+  }
+
+  function upcomingRules(rules, now, includeLastNight = false) {
+    const dated = rules.filter(r => r.date >= now.date || (includeLastNight && r.date &&
+      dateValue(r.date).getTime() === dateValue(now.date).getTime() - 86400000 &&
+      minutes(departure(r)) + 30 >= 1440 + minutes(now.time))).sort(dateOrder);
     return [...dated, ...rules.filter(r => r.days)];
   }
 
@@ -36,8 +50,7 @@
       && Object.hasOwn(r, "days") !== Object.hasOwn(r, "date")
       && (Object.hasOwn(r, "date") ? dateValue(r.date)
         : Array.isArray(r.days) && r.days.length && r.days.every(day => Object.hasOwn(days, day)))
-      && typeof r.from === "string" && typeof r.until === "string"
-      && time.test(r.from) && time.test(r.until) && r.from < r.until;
+      && typeof departure(r) === "string" && time.test(departure(r));
   }
 
   function readRules() {
@@ -46,10 +59,33 @@
   }
 
   function matchingRule(rules, now) {
-    return rules.filter(r => (r.date ? r.date === now.date : r.days.includes(now.weekday))
-      && r.from <= now.time && now.time < r.until)
-      .sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || b.from.localeCompare(a.from))[0];
+    const day = dateValue(now.date).getTime();
+    const current = minutes(now.time);
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const candidates = [];
+    for (const offset of [-1, 0, 1]) {
+      const date = new Date(day + offset * 86400000);
+      const key = date.toISOString().slice(0, 10), weekday = names[date.getUTCDay()];
+      for (const rule of rules) {
+        if (rule.date ? rule.date !== key : !rule.days.includes(weekday)) continue;
+        const at = minutes(departure(rule)) + offset * 1440;
+        if (Math.abs(at - current) <= 30) candidates.push({rule, at});
+      }
+    }
+    candidates.sort((a, b) => Number(Boolean(b.rule.date)) - Number(Boolean(a.rule.date))
+      || Math.abs(a.at - current) - Math.abs(b.at - current) || b.at - a.at);
+    return candidates[0]?.rule;
   }
+
+  function postData(url, body) {
+    return getData(url, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value},
+      body: JSON.stringify(body)
+    });
+  }
+
+  const point = p => ({lat: p.lat, lng: p.lng});
 
   function add(parent, tag, value) {
     const el = document.createElement(tag);

@@ -197,7 +197,10 @@ def home(request):
 
 @require_GET
 def go(request):
-    return render(request, "go.html")
+    return render(request, "go.html", {
+        "hours": [(h, "오전" if h < 12 else "오후", h % 12 or 12) for h in range(24)],
+        "minutes": range(0, 60, 5),
+    })
 
 
 @require_GET
@@ -213,4 +216,14 @@ def go_route(request):
     except ValueError:
         return JsonResponse({"error": "출발지와 도착지 좌표를 확인해 주세요."}, status=400)
     data, err = api.call("POST", "/routes", json=coords)
+    return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)
+
+
+@require_POST
+def go_parse(request):
+    try:
+        body = json.loads(request.body)
+    except ValueError:
+        return JsonResponse({"error": "읽을 일정을 적어 주세요."}, status=400)
+    data, err = api.call("POST", "/schedules/parse", json=body, timeout=35)
     return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)

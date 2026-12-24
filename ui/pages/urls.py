@@ -11,6 +11,7 @@ urlpatterns = [
     path("benefits", views.index, name="index"),
     path("go", views.go, name="go"),
     path("go/places", views.go_places, name="go_places"),
+    path("go/parse", views.go_parse, name="go_parse"),
     path("go/route", views.go_route, name="go_route"),
     path("results", views.results, name="results"),
     path("results/map", views.results_map, name="results_map"),
