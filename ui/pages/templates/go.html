@@ -358,6 +358,10 @@
         $("parse-status").textContent = "입력이 바뀌었어요. 다시 읽어 주세요.";
         return;
       }
+      if (data.place === null && data.start === null && data.date === null && data.time === null && !data.days.length) {
+        $("parse-status").textContent = "일정을 찾지 못했어요. 장소나 날짜를 넣어 다시 적어 주세요.";
+        return;
+      }
       form.reset();
       $("speech").value = text;
       arrival = data.kind === "arrive" ? data.time : null;
@@ -383,11 +387,14 @@
       if (data.place) findPlace.end();
       if (data.kind === "depart") fillTime(minutes(data.time));
       const missing = [];
-      if (!data.start) missing.push("출발지");
-      if (!data.place) missing.push("이름과 도착지");
+      if (!data.place) missing.push("이름");
       if (!data.date && !data.days.length) missing.push("요일 또는 날짜");
       if (!data.time) missing.push("출발 시각");
-      $("parse-status").textContent = "장소를 검색 결과에서 골라 주세요."
+      let placeHint = "출발지와 도착지를 검색해 주세요.";
+      if (data.start && data.place) placeHint = "출발지와 도착지를 검색 결과에서 골라 주세요.";
+      else if (data.start) placeHint = "출발지는 검색 결과에서 골라 주세요. 도착지는 검색해 주세요.";
+      else if (data.place) placeHint = "도착지는 검색 결과에서 골라 주세요. 출발지는 검색해 주세요.";
+      $("parse-status").textContent = placeHint
         + (missing.length ? " " + missing.join(" · ") + "도 채워 주세요." : "")
         + (chooseDate ? " 선택할 수 있는 범위에서 날짜를 직접 골라 주세요." : "");
     } catch (error) {
