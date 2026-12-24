@@ -80,7 +80,7 @@ fieldset { border: 0; min-width: 0; }
 .go-home #manage { flex: 0 0 auto; margin-inline-start: auto; }
 .go-home .go-choices { display: flex; flex: 1 1 auto; min-width: 0; gap: 8px; overflow-x: auto; padding: 4px; }
 .go-home .go-sheet-content { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-inline: 12px; }
-.go-home .go-sheet-content:has(:is(#route-status:not(:empty), #route-card:not([hidden]), #retry-route:not([hidden]))) {
+.go-home .go-sheet-content:has(:is(#route-reason:not([hidden]), #route-status:not(:empty), #route-card:not([hidden]), #retry-route:not([hidden]))) {
   padding-bottom: 12px;
 }
 .go-home .go-choices button { flex: 0 0 auto; max-width: 90%; }

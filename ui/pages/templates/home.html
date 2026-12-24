@@ -26,6 +26,7 @@
         <a id="manage" class="go-button" href="{% url 'go' %}">추가 · 관리</a>
       </div>
       <div id="go-sheet-content" class="go-sheet-content">
+        <p id="route-reason" class="go-note" hidden></p>
         <p id="route-status" role="status"></p>
         <section id="route-card" aria-label="대중교통 경로" hidden>
           <div class="go-route-filters" role="group" aria-label="교통수단" aria-describedby="route-kinds-note">
@@ -70,6 +71,11 @@
 
   function status(id, message) {
     $(id).textContent = message;
+  }
+
+  function showRouteReason(message) {
+    status("route-reason", message);
+    $("route-reason").hidden = !message;
   }
 
   function fitRoute() {
@@ -358,6 +364,7 @@
   }
 
   function choosePlace(place) {
+    showRouteReason("");
     const startSearch = selectedEnd && !awaitingPosition && !active;
     clearResults();
     searchInput.value = "";
@@ -447,11 +454,15 @@
   } catch {
     storageError = true;
   }
+  const dateLabel = date => date === now.date ? "오늘" : date.slice(5).split("-").map(Number).join("/");
   const choices = $("route-choices");
   for (const rule of rules) {
-    const label = rule.date ? rule.name + " · " + (rule.date === now.date ? "오늘"
-      : rule.date.slice(5).split("-").map(Number).join("/")) : rule.name;
-    button(choices, label, () => { resetSearch(); loadRoute(rule); }).setAttribute("aria-pressed", "false");
+    const label = rule.date ? rule.name + " · " + dateLabel(rule.date) : rule.name;
+    button(choices, label, () => {
+      showRouteReason("");
+      resetSearch();
+      loadRoute(rule);
+    }).setAttribute("aria-pressed", "false");
   }
   choices.hidden = !rules.length;
   if (!rules.length) {
@@ -460,8 +471,12 @@
     $("empty-rules").hidden = storageError;
   }
   const match = matchingRule(rules, now);
-  if (match) loadRoute(match);
-  else if (storageError) status("route-status", "저장한 장소를 읽지 못했어요.");
+  if (match) {
+    const time = timeLabel(departure(match));
+    showRouteReason(match.date ? dateLabel(match.date) + " " + time + " 출발 일정이에요."
+      : "평소 " + time + "에 출발해요.");
+    loadRoute(match);
+  } else if (storageError) status("route-status", "저장한 장소를 읽지 못했어요.");
   else if (rules.length) status("route-status", "등록한 곳을 골라 경로를 확인하세요.");
   startMap();
   locate();
