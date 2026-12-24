@@ -62,7 +62,8 @@ fieldset { border: 0; min-width: 0; }
   border: 1px solid var(--go-line); border-radius: 10px; font-size: .8125rem;
 }
 .go-home .go-bottom {
-  position: absolute; z-index: 1; bottom: max(14px, env(safe-area-inset-bottom));
+  /* 카카오 로고와 축척을 가리지 않도록 하단 여백을 둔다. */
+  position: absolute; z-index: 1; bottom: max(24px, env(safe-area-inset-bottom));
   left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
   display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px;
   max-height: 52%;
