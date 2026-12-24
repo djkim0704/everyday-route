@@ -32,7 +32,6 @@ SEARCH = {
 LABELS = {"community_center": "주민센터", "district_office": "시·군·구청", "health_center": "보건소", "job_center": "고용센터",
           "welfare_center": "복지관", "nps": "국민연금공단", "nhis": "건강보험공단", "post_office": "우체국",
           "tax_office": "세무서", "online": "온라인", "other": "그 밖의 기관"}
-NOT_ON_MAP = ("online", "other")
 OWN_DISTRICT = ("district_office", "health_center")   # 가까운 곳이 아니라 내가 사는 시군구의 기관으로 가야 함 → 반경 없이 이름으로
 
 _cache: dict[tuple, tuple[float, list]] = {}

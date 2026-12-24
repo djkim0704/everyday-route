@@ -135,9 +135,3 @@ async def detail(benefit_id: str) -> dict:
         rows = await _all("serviceDetail", {"cond[서비스ID::EQ]": benefit_id})
         details[benefit_id] = rows[0] if rows else {}
     return details[benefit_id]
-
-
-def stats() -> dict:
-    """받아 둔 양 (확인용)"""
-    return {"services": len(by_id), "conditions": len(conditions), "details": len(details),
-            "units": {u: len(ids) for u, (_, ids) in _lists.items()}}

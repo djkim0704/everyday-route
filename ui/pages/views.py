@@ -143,7 +143,7 @@ def _body(data, profile, view, q):
             groups.append({"title": person, "items": mine})
     return {
         "data": data, "view": view, "tags": _tags(data, profile, filters), "groups": groups,
-        "tabs": tabs, "incomes": incomes, "shown": len(items),
+        "tabs": tabs, "incomes": incomes,
         "progress": round(100 * data["corrected"] / data["searched"]) if data["searched"] else 100,   # 보정표로 본 비율
     }
 
