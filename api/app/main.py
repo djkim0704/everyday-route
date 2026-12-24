@@ -3,14 +3,17 @@
 에러는 {"error": "메시지"} + 4xx/5xx.
 실행: uvicorn api.app.main:app --port 8001 --reload   (프로젝트 폴더에서, 보통 ./dev.sh up)
 """
+from datetime import datetime
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+import httpx
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import correct, detail, jobs, options, places, regions, store
+from api.app import correct, detail, jobs, options, places, regions, store, transit
 
 
 app = FastAPI(title="지원금 찾기 api")
@@ -155,3 +158,39 @@ async def result(benefit_id: str):
     if s is None:
         raise HTTPException(404, "지원금을 찾을 수 없습니다")
     return detail.get(s, await store.detail(benefit_id))
+
+
+class Point(BaseModel):
+    lat: float = Field(strict=True, ge=33, le=39)
+    lng: float = Field(strict=True, ge=124, le=132)
+
+
+class RouteRequest(BaseModel):
+    start: Point
+    end: Point
+
+
+@app.get("/places")
+def place_search(q: str = Query(min_length=1, max_length=100)):
+    """등록할 장소를 이름으로 찾는다."""
+    if not q.strip():
+        return _error(400, "검색할 장소를 입력해 주세요.")
+    try:
+        return {"places": places.candidates(q.strip())}
+    except places.NoKey:
+        return _error(503, "KAKAO_REST_KEY 가 없어요.")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return _error(502, "장소 검색 정보를 받지 못했어요.")
+
+
+@app.post("/routes")
+def route_search(body: RouteRequest):
+    """출발·도착 좌표 사이의 대중교통 경로."""
+    try:
+        return transit.get(body.start.model_dump(), body.end.model_dump(), datetime.now(transit.SEOUL))
+    except places.NoKey:
+        return _error(503, "KAKAO_REST_KEY 가 없어요.")
+    except transit.BadRoute as e:
+        return _error(400, str(e))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return _error(502, "대중교통 경로 정보를 받지 못했어요.")

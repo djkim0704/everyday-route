@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+{% block title %}자주 가는 길{% endblock %}
+{% block content %}
+<div class="go">
+  <div class="top"><h1>자주 가는 길</h1></div>
+  <p id="route-status" aria-live="polite"></p>
+  <section id="route-card" class="card" aria-label="대중교통 경로" hidden></section>
+  <button id="retry-route" class="btn line sm" type="button" hidden>다시 조회</button>
+
+  <section id="saved-rules" hidden>
+    <h2>등록한 곳</h2>
+    <ul id="rule-list"></ul>
+    <button id="clear-rules" class="btn line sm" type="button">전부 지우기</button>
+  </section>
+
+  <h2>가는 곳 등록</h2>
+  <form id="go-form">
+    {% csrf_token %}
+    <label class="label" for="rule-name">이름</label>
+    <input class="input" id="rule-name" placeholder="예: 회사" maxlength="50" required>
+
+    <div data-place="start">
+      <label class="label" for="start-search">출발지</label>
+      <div class="row">
+        <input class="input" id="start-search" maxlength="100">
+        <button class="btn line" type="button">검색</button>
+      </div>
+      <p class="place-status" aria-live="polite"></p>
+      <ul class="place-list"></ul>
+    </div>
+    <div data-place="end">
+      <label class="label" for="end-search">도착지</label>
+      <div class="row">
+        <input class="input" id="end-search" maxlength="100">
+        <button class="btn line" type="button">검색</button>
+      </div>
+      <p class="place-status" aria-live="polite"></p>
+      <ul class="place-list"></ul>
+    </div>
+
+    <fieldset>
+      <legend class="label">요일</legend>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" name="day" value="Mon"><span>월</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Tue"><span>화</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Wed"><span>수</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Thu"><span>목</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Fri"><span>금</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Sat"><span>토</span></label>
+        <label class="chip"><input type="checkbox" name="day" value="Sun"><span>일</span></label>
+      </div>
+    </fieldset>
+    <div class="go-times">
+      <div><label class="label" for="rule-from">시작 시각</label><input class="input" id="rule-from" type="time" required></div>
+      <div><label class="label" for="rule-until">끝 시각</label><input class="input" id="rule-until" type="time" required></div>
+    </div>
+    <p id="save-status" aria-live="polite"></p>
+    <button class="btn" type="submit">이 기기에 저장</button>
+  </form>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const form = $("go-form");
+  const key = "go-rules";
+  const days = {Mon: "월", Tue: "화", Wed: "수", Thu: "목", Fri: "금", Sat: "토", Sun: "일"};
+  const types = {BUS: "버스", SUBWAY: "지하철", WALKING: "도보"};
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Seoul", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+  const picked = {};
+  let rules = [];
+  let active = null;
+  let requestId = 0;
+
+  function validPlace(p) {
+    return p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      && p.lat >= 33 && p.lat <= 39 && p.lng >= 124 && p.lng <= 132;
+  }
+
+  function validRule(r) {
+    const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    return r && typeof r.name === "string" && r.name.trim() && validPlace(r.start) && validPlace(r.end)
+      && Array.isArray(r.days) && r.days.length && r.days.every(day => Object.hasOwn(days, day))
+      && typeof r.from === "string" && typeof r.until === "string"
+      && time.test(r.from) && time.test(r.until) && r.from < r.until;
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved)) rules = saved.filter(validRule);
+  } catch {
+    $("save-status").textContent = "저장한 장소를 읽지 못했어요.";
+  }
+
+  function matchingRule() {
+    const now = Object.fromEntries(clock.formatToParts(new Date()).map(p => [p.type, p.value]));
+    const time = now.hour + ":" + now.minute;
+    return rules.filter(r => r.days.includes(now.weekday) && r.from <= time && time < r.until)
+      .sort((a, b) => b.from.localeCompare(a.from))[0];
+  }
+
+  function add(parent, tag, value) {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    parent.append(el);
+    return el;
+  }
+
+  function button(parent, label, click, style = "btn line sm") {
+    const el = add(parent, "button", label);
+    el.type = "button";
+    el.className = style;
+    el.addEventListener("click", click);
+    return el;
+  }
+
+  async function getData(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.error) {
+      throw new Error(data?.error || "정보를 받지 못했어요. 다시 시도해 주세요.");
+    }
+    return data;
+  }
+
+  for (const box of document.querySelectorAll("[data-place]")) {
+    const kind = box.dataset.place;
+    const input = box.querySelector("input");
+    const status = box.querySelector(".place-status");
+    const results = box.querySelector("ul");
+    let searchId = 0;
+
+    function clear() {
+      searchId++;
+      delete picked[kind];
+      results.replaceChildren();
+      status.textContent = "";
+    }
+
+    async function search() {
+      clear();
+      const id = searchId;
+      const query = input.value.trim();
+      if (!query) {
+        status.textContent = "검색할 장소를 입력해 주세요.";
+        return;
+      }
+      status.textContent = "장소를 찾는 중이에요.";
+      try {
+        const data = await getData("{% url 'go_places' %}?" + new URLSearchParams({q: query}));
+        if (id !== searchId) return;
+        const places = data.places.filter(validPlace);
+        status.textContent = places.length ? "목록에서 장소를 골라 주세요." : "검색된 장소가 없어요.";
+        for (const p of places) {
+          const label = p.address ? p.name + " · " + p.address : p.name;
+          button(add(results, "li", ""), label, () => {
+            picked[kind] = {name: p.name, lat: p.lat, lng: p.lng};
+            input.value = p.name;
+            status.textContent = "선택한 장소 · " + label;
+            results.replaceChildren();
+          });
+        }
+      } catch (err) {
+        if (id === searchId) status.textContent = err.message;
+      }
+    }
+
+    input.addEventListener("input", clear);
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        search();
+      }
+    });
+    box.querySelector("button").addEventListener("click", search);
+    form.addEventListener("reset", clear);
+  }
+
+  function fareText(fare) {
+    const won = number => number.toLocaleString("ko-KR") + "원";
+    if (Number.isFinite(fare.value)) return won(fare.value);
+    if (Number.isFinite(fare.min) && Number.isFinite(fare.max)) return won(fare.min) + " ~ " + won(fare.max);
+    return "정보 없음";
+  }
+
+  function showRoute(rule, routes, index) {
+    const route = routes[index];
+    const card = $("route-card");
+    card.replaceChildren();
+    add(card, "h2", rule.name + "까지 약 " + route.minutes + "분");
+    add(card, "p", "환승 " + route.transfers + "회 · 요금 " + fareText(route.fare));
+    if (route.first) {
+      add(card, "p", "첫 승차 · " + [route.first.stop, route.first.vehicles.join(", ")].filter(Boolean).join(" · "));
+    }
+    add(card, "p", "실시간 도착은 반영하지 않은 예상 시간이에요.");
+    const steps = add(card, "ol", "");
+    for (const step of route.steps) {
+      const detail = [types[step.type] || step.type, step.vehicles.join(", "),
+        [step.from, step.to].filter(Boolean).join(" → "), step.minutes + "분"];
+      add(steps, "li", detail.filter(Boolean).join(" · "));
+    }
+    if (route.url?.startsWith("https://map.kakao.com/")) {
+      const link = add(card, "a", "카카오맵에서 보기 ↗");
+      link.href = route.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+    routes.forEach((other, i) => {
+      if (i !== index) button(card, "다른 경로 · 약 " + other.minutes + "분", () => showRoute(rule, routes, i));
+    });
+    card.hidden = false;
+  }
+
+  function showChoices() {
+    $("saved-rules").hidden = !rules.length;
+    const list = $("rule-list");
+    list.replaceChildren();
+    for (const rule of rules) {
+      const li = add(list, "li", "");
+      const choose = button(li, rule.name, () => loadRoute(rule), "btn line");
+      choose.setAttribute("aria-pressed", rule === active ? "true" : "false");
+      button(li, "삭제", () => saveRules(rules.filter(r => r !== rule)), "btn line");
+      li.lastChild.setAttribute("aria-label", rule.name + " 삭제");
+      add(li, "small", rule.days.map(day => days[day]).join("·") + " " + rule.from + "–" + rule.until);
+    }
+  }
+
+  function idle() {
+    requestId++;
+    active = null;
+    $("route-card").hidden = true;
+    $("route-card").replaceChildren();
+    $("retry-route").hidden = true;
+    $("route-status").textContent = rules.length ? "등록한 곳을 누르면 경로를 보여 드려요." : "";
+    showChoices();
+  }
+
+  async function loadRoute(rule) {
+    const id = ++requestId;
+    active = rule;
+    showChoices();
+    $("route-card").hidden = true;
+    $("retry-route").hidden = true;
+    $("route-status").textContent = rule.name + "까지 가는 길을 찾는 중이에요.";
+    const point = p => ({lat: p.lat, lng: p.lng});
+    try {
+      const data = await getData("{% url 'go_route' %}", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-CSRFToken": form.elements.csrfmiddlewaretoken.value},
+        body: JSON.stringify({start: point(rule.start), end: point(rule.end)})
+      });
+      if (id !== requestId) return;
+      $("route-status").textContent = data.routes.length ? rule.name + " 경로를 찾았어요." : data.message;
+      if (data.routes.length) showRoute(rule, data.routes, 0);
+    } catch (err) {
+      if (id === requestId) $("route-status").textContent = err.message;
+    } finally {
+      if (id === requestId) $("retry-route").hidden = false;
+    }
+  }
+
+  function saveRules(next, message = "") {
+    try {
+      if (next.length) localStorage.setItem(key, JSON.stringify(next));
+      else localStorage.removeItem(key);
+    } catch {
+      $("save-status").textContent = "이 기기의 저장 공간을 사용할 수 없어요.";
+      return false;
+    }
+    rules = next;
+    $("save-status").textContent = message;
+    if (active && rules.includes(active)) showChoices();
+    else idle();
+    return true;
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const rule = {name: $("rule-name").value.trim(), start: picked.start, end: picked.end,
+      days: [...form.querySelectorAll("[name=day]:checked")].map(el => el.value),
+      from: $("rule-from").value, until: $("rule-until").value};
+    let error = "";
+    if (!rule.name) error = "가는 곳의 이름을 입력해 주세요.";
+    else if (!rule.start || !rule.end) error = "출발지와 도착지를 검색 결과에서 골라 주세요.";
+    else if (!rule.days.length) error = "요일을 하나 이상 골라 주세요.";
+    else if (rule.from >= rule.until) error = "끝 시각은 시작 시각보다 늦어야 해요.";
+    if (error) {
+      $("save-status").textContent = error;
+      return;
+    }
+    if (saveRules([...rules, rule], "이 기기에 저장했어요.")) {
+      form.reset();
+      const match = matchingRule();
+      if (match && match !== active) loadRoute(match);
+    }
+  });
+
+  $("clear-rules").addEventListener("click", () => saveRules([], "등록한 곳을 모두 지웠어요."));
+  $("retry-route").addEventListener("click", () => loadRoute(active));
+  const match = matchingRule();
+  if (match) loadRoute(match);
+  else idle();
+})();
+</script>
+{% endblock %}

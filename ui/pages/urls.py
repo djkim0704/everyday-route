@@ -8,6 +8,9 @@ from . import views
 #    └ /results/{id}   상세
 urlpatterns = [
     path("", views.index, name="index"),
+    path("go", views.go, name="go"),
+    path("go/places", views.go_places, name="go_places"),
+    path("go/route", views.go_route, name="go_route"),
     path("results", views.results, name="results"),
     path("results/map", views.results_map, name="results_map"),
     path("results/<str:benefit_id>", views.detail, name="detail"),

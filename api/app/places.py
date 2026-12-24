@@ -117,3 +117,9 @@ def map_get(items: list[dict], area: str, lat: float | None, lng: float | None) 
         places.append({"kind": k, "label": LABELS[k], **p, "services": services})
     return {"center": {"lat": lat, "lng": lng}, "mine": mine, "places": places,
             "online": online, "unknown": unknown, "missing_kinds": missing}
+
+
+def candidates(query: str) -> list[dict]:
+    """장소 등록 후보. 현재 위치 없이 이름으로만 찾는다."""
+    return [{"name": d["place_name"], "address": d.get("road_address_name") or d.get("address_name") or "",
+             "lat": float(d["y"]), "lng": float(d["x"])} for d in _search(query, size=5)[:5]]

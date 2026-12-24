@@ -11,6 +11,7 @@ from django.core.cache import cache
 from django.conf import settings
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_GET, require_POST
 
 from pages import api
 
@@ -187,3 +188,24 @@ def detail(request, benefit_id):
         if trace and trace.get("lines"):
             trace_json = json.dumps(trace["lines"], ensure_ascii=False, indent=1)
     return render(request, "detail.html", {"b": b, "error": err, "trace": trace, "trace_json": trace_json})
+
+
+@require_GET
+def go(request):
+    return render(request, "go.html")
+
+
+@require_GET
+def go_places(request):
+    data, err = api.call("GET", "/places", params={"q": request.GET.get("q", "")})
+    return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)
+
+
+@require_POST
+def go_route(request):
+    try:
+        coords = json.loads(request.body)
+    except ValueError:
+        return JsonResponse({"error": "출발지와 도착지 좌표를 확인해 주세요."}, status=400)
+    data, err = api.call("POST", "/routes", json=coords)
+    return JsonResponse(data) if not err else JsonResponse({"error": err}, status=502)

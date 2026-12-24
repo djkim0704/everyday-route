@@ -158,3 +158,19 @@ fieldset[hidden] { display: none; }
 .depend-tabs a.on { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); font-weight: 600; }
 .filter-label { font-size: 12px; color: #5d6470; margin: 4px 0 6px; }
 .card .unknown { font-size: 12px; color: #8a6d00; margin-top: 4px; }
+
+/* 자주 가는 길 */
+.go h2 { font-size: 18px; margin: 18px 0 8px; }
+.go .label { display: block; }
+.go .row .input { min-width: 0; flex: 1; }
+.go .row .btn { width: auto; min-width: 58px; height: auto; }
+.go ol { padding-left: 22px; }
+.go ul { padding: 0; list-style: none; }
+.go li, .go .card, .go [aria-live] { overflow-wrap: anywhere; }
+.go .btn { min-height: 44px; height: auto; padding: 8px; }
+.go .btn[aria-pressed="true"] { border-style: solid; }
+.go [hidden] { display: none; }
+.go-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.go-times .input { min-width: 0; }
+.go #rule-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; margin-bottom: 12px; }
+.go #rule-list small { grid-column: 1 / -1; }
