@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from api.app import correct, detail, jobs, options, places, regions, store, transit
+from api.app import correct, detail, jobs, options, places, regions, schedule, store, transit
 
 
 app = FastAPI(title="지원금 찾기 api")
@@ -194,3 +194,16 @@ def route_search(body: RouteRequest):
         return _error(400, str(e))
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         return _error(502, "대중교통 경로 정보를 받지 못했어요.")
+
+class ScheduleText(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/schedules/parse")
+def schedule_parse(body: ScheduleText):
+    if not body.text.strip():
+        return _error(400, "읽을 일정을 적어 주세요.")
+    try:
+        return schedule.parse(body.text)
+    except schedule.ParseError as e:
+        return _error(e.status, str(e))
