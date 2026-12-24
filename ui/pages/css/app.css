@@ -79,6 +79,7 @@ fieldset { border: 0; min-width: 0; }
 }
 .go-home .go-strip { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
 .go-home #manage { flex: 0 0 auto; margin-inline-start: auto; }
+.go-home #manage:not(.go-primary) { background: transparent; }
 .go-home .go-choices { display: flex; flex: 1 1 auto; min-width: 0; gap: 8px; overflow-x: auto; padding: 4px; }
 .go-home .go-sheet-content { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-inline: 12px; }
 .go-home .go-sheet-content:has(:is(#route-reason:not([hidden]), #route-status:not(:empty), #route-card:not([hidden]), #retry-route:not([hidden]))) {
@@ -91,6 +92,7 @@ fieldset { border: 0; min-width: 0; }
 .go-home #route-title { font-size: clamp(1.5rem, 5vw, 2rem); letter-spacing: -.035em; }
 .go-home #fold-route { flex: 0 0 auto; }
 .go-home #route-summary { font-size: .875rem; }
+.go-home #leave-now { font-size: .875rem; font-weight: 650; word-break: keep-all; }
 .go-home .go-note { margin-top: 2px; font-size: .8125rem; }
 .go-home #route-body { display: grid; gap: 7px; padding-top: 8px; }
 .go-home .go-route-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -100,8 +102,13 @@ fieldset { border: 0; min-width: 0; }
 .go-home ol.go-rides { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; padding: 0; list-style: none; }
 .go-home ol.go-rides li { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; margin: 0; }
 .go-home .go-ride { min-width: 0; padding: 0 5px; border: 1px solid currentColor; border-radius: 6px; font-weight: 650; }
+.go-home .go-subway { color: var(--go-ink); border-color: var(--go-line); }
+.go-home .go-subway::before {
+  content: ""; display: inline-block; width: .55em; height: .55em; margin-inline-end: .3em;
+  border-radius: 50%; background: var(--ride-color);
+}
 .go-home #route-body h3 { font-size: 1rem; margin: 0; }
-.go-home .go-sheet:has(#route-card:not([hidden]) [aria-expanded="false"]) { max-height: 33dvh; }
+.go-home .go-sheet:has(#route-card:not([hidden]) [aria-expanded="false"]) { max-height: 43dvh; }
 .go-home #place-search::-webkit-search-cancel-button { display: none; }
 .go-home ol { margin: 8px 0; padding-left: 24px; }
 .go-home li + li { margin-top: 6px; }

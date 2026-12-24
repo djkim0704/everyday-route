@@ -23,24 +23,26 @@
       <div class="go-strip">
         <div id="route-choices" class="go-choices" role="group" aria-label="등록한 목적지" hidden></div>
         <p id="empty-rules" class="go-note" hidden>자주 가는 곳을 등록하면 켜자마자 길을 보여 드려요.</p>
-        <a id="manage" class="go-button" href="{% url 'go' %}">추가 · 관리</a>
+        <a id="manage" class="go-button" href="{% url 'go' %}">관리</a>
       </div>
       <div id="go-sheet-content" class="go-sheet-content">
         <p id="route-reason" class="go-note" hidden></p>
         <p id="route-status" role="status"></p>
         <section id="route-card" aria-label="대중교통 경로" hidden>
+          <div class="go-route-heading">
+            <h2 id="route-title" aria-live="polite"></h2>
+            <button id="fold-route" class="go-button" type="button" aria-expanded="false" aria-controls="route-body">펼치기</button>
+          </div>
+          <p id="leave-now"></p>
+          <span id="leave-announcement" class="go-sr-only" role="status"></span>
+          <div id="route-summary"></div>
           <div class="go-route-filters" role="group" aria-label="교통수단" aria-describedby="route-kinds-note">
             <button class="go-button" type="button" data-kind="ALL" aria-pressed="true">전체</button>
             <button class="go-button" type="button" data-kind="BUS" aria-pressed="false">버스</button>
             <button class="go-button" type="button" data-kind="SUBWAY" aria-pressed="false">지하철</button>
           </div>
           <p id="route-kinds-note" class="go-note" role="status"></p>
-          <div class="go-route-heading">
-            <h2 id="route-title" aria-live="polite"></h2>
-            <button id="fold-route" class="go-button" type="button" aria-expanded="false" aria-controls="route-body">펼치기</button>
-          </div>
-          <div id="route-summary"></div>
-          <p class="go-note">예상 시간 · 실시간 도착 미반영</p>
+          <p id="route-note" class="go-note">예상 시간 · 실시간 도착 미반영</p>
           <div id="route-body" hidden></div>
         </section>
         <button id="retry-route" class="go-button" type="button" hidden>다시 조회</button>
@@ -58,6 +60,20 @@
     SUBWAY: {label: "지하철", color: "#254da0", line: "shortdash"},
     WALKING: {label: "도보", color: "#374151", line: "shortdot"}
   };
+  // 서울시 지하철 노선도 색상. 알 수 없는 이름은 기존 파란색을 쓴다.
+  const subwayColors = new Map(Object.entries({
+    "1호선":"#0052a4", "2호선":"#00a84d", "3호선":"#ef7c1c", "4호선":"#00a5de", "5호선":"#996cac",
+    "6호선":"#cd7c2f", "7호선":"#747f00", "8호선":"#e6186c", "9호선":"#bdb092",
+    "경의중앙선":"#77c4a3", "공항철도":"#0090d2", "경춘선":"#178c72", "수인분당선":"#fabe00",
+    "신분당선":"#d4003b", "우이신설선":"#b7c452", "서해선":"#8fc31f", "신림선":"#6789ca",
+    "경강선":"#003da5", "GTX-A":"#9a6292"
+  }));
+  const stepColor = step => (step.type === "SUBWAY" &&
+    subwayColors.get(step.vehicles[0]?.replace(/[\s·]/g, ""))) || styles[step.type].color;
+  // 역 입구에서 승강장까지 걷는 여유 시간.
+  const PLATFORM_MINUTES = 2;
+  const ESTIMATED_NOTE = "예상 시간 · 실시간 도착 미반영";
+  let leaveCheck = null, leaveTimer;
   let rules = [];
   let active, shownRoute;
   let requestId = 0;
@@ -102,7 +118,7 @@
       const style = styles[step.type];
       if (!style || !step.points || step.points.length < 2) continue;
       const path = step.points.map(([lng, lat]) => new maps.LatLng(lat, lng));
-      overlays.push(new maps.Polyline({map, path, strokeWeight: 5, strokeColor: style.color,
+      overlays.push(new maps.Polyline({map, path, strokeWeight: 5, strokeColor: stepColor(step),
         strokeStyle: style.line, strokeOpacity: 1}));
     }
     for (const [label, place] of [["출발", shownRoute && active.start], ["도착", end]]) {
@@ -224,7 +240,7 @@
       const names = step.vehicles;
       const extra = step.type === "BUS" && names.length > 3 ? " 외 " + (names.length - 2) : "";
       const label = (extra ? names.slice(0, 2) : names).join(" · ") + extra;
-      return {type: step.type, label: step.type === "BUS" && label ? "버스 " + label : label || styles[step.type].label};
+      return {type: step.type, color: stepColor(step), label: step.type === "BUS" && label ? "버스 " + label : label || styles[step.type].label};
     });
   }
 
@@ -246,6 +262,104 @@
     filter.addEventListener("click", () => selectKind(filter.dataset.kind));
   }
 
+  function clockLabel(timestamp) {
+    const pieces = Object.fromEntries(clock.formatToParts(new Date(timestamp)).map(p => [p.type, p.value]));
+    return (Number(pieces.hour) % 12 || 12) + ":" + pieces.minute;
+  }
+
+  function stopLeaveCheck() {
+    clearTimeout(leaveTimer);
+    leaveCheck?.controller?.abort();
+    leaveCheck = null;
+  }
+
+  function updateLeave(check, message, note = ESTIMATED_NOTE, announce = true) {
+    status("leave-now", message);
+    status("route-note", note);
+    if (announce && !check.announced) {
+      status("leave-announcement", message);
+      check.announced = true;
+    }
+  }
+
+  function arrivalLabel(timestamp) {
+    return "약\u00a0" + clockLabel(timestamp) + "\u00a0도착";
+  }
+
+  function estimatedArrival(route) {
+    return "지금 나가면 " + arrivalLabel(Date.now() + route.minutes * 60000);
+  }
+
+  async function refreshLeave() {
+    const check = leaveCheck;
+    if (!check || check.running || check.count >= 20 || document.hidden) return;
+    const {route, step, walking} = check;
+    const subway = step?.type === "SUBWAY" && step.stops?.length >= 2 && step.vehicles?.length && step.types?.length;
+    check.running = true;
+    check.count++;
+    const controller = new AbortController();
+    check.controller = controller;
+    try {
+      let message = estimatedArrival(route), note = ESTIMATED_NOTE;
+      if (subway) {
+        const {trains} = await getData("{% url 'go_arrivals' %}", {
+          method: "POST", signal: controller.signal,
+          headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value},
+          body: JSON.stringify({lines: step.vehicles, types: step.types, stops: step.stops})
+        });
+        const ready = (walking + PLATFORM_MINUTES) * 60;
+        const train = trains.find(t => t.seconds >= ready);
+        if (train) {
+          const leave = Math.floor((train.seconds - ready) / 60);
+          const board = Date.now() + train.seconds * 1000;
+          const destination = train.destination.endsWith("행") ? train.destination : train.destination + "행";
+          message = (leave ? leave + "분 안에 나가면 " : "지금 바로 나가면 ")
+            + clockLabel(board) + " " + train.line + " " + destination + (train.last ? "(막차)" : "")
+            + "을 타요 · " + arrivalLabel(board + Math.max(0, route.minutes - walking) * 60000);
+          note = "지하철 실시간 반영 · 승강장까지 " + PLATFORM_MINUTES + "분 포함 · 나머지는 예상 시간";
+        } else {
+          message = (trains.length ? "지금 오는 열차는 걸어가면 놓쳐요 · " : "") + estimatedArrival(route);
+        }
+      }
+      if (leaveCheck === check && !document.hidden) updateLeave(check, message, note);
+    } catch {
+      if (leaveCheck === check && !document.hidden) updateLeave(check, estimatedArrival(route));
+    } finally {
+      check.running = false;
+      if (leaveCheck === check && !document.hidden) {
+        leaveTimer = setTimeout(() => {
+          if (leaveCheck !== check || document.hidden) return;
+          if (check.count < 20) refreshLeave();
+          else updateLeave(check, "다시 조회하면 지금 기준으로 알려 드려요.", ESTIMATED_NOTE, false);
+        }, 30000);
+      }
+    }
+  }
+
+  function startLeaveCheck(route) {
+    stopLeaveCheck();
+    const index = route.steps.findIndex(step => step.type === "SUBWAY" || step.type === "BUS");
+    const walking = index < 0 ? 0 : route.steps.slice(0, index)
+      .filter(step => step.type === "WALKING").reduce((sum, step) => sum + step.minutes, 0);
+    leaveCheck = {route, step: route.steps[index], walking, count: 0};
+    status("leave-announcement", "");
+    updateLeave(leaveCheck, estimatedArrival(route), ESTIMATED_NOTE, false);
+    refreshLeave();
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      clearTimeout(leaveTimer);
+      return;
+    }
+    const check = leaveCheck;
+    if (!check) return;
+    stopLeaveCheck();
+    leaveCheck = {...check, count: 0, running: false, controller: null};
+    updateLeave(leaveCheck, estimatedArrival(check.route), ESTIMATED_NOTE, false);
+    refreshLeave();
+  });
+
   function showRoute(routes, index) {
     shownRoute = routes[index];
     followLocation = false;
@@ -262,12 +376,15 @@
       list.className = "go-rides";
       list.setAttribute("role", "list");
       list.setAttribute("aria-label", "타는 순서");
-      for (const {type, label} of sequence) {
+      for (const {type, color, label} of sequence) {
         const row = add(list, "li", "");
         if (list.children.length > 1) add(row, "span", "→").setAttribute("aria-hidden", "true");
         const tag = add(row, "span", label);
         tag.className = "go-ride";
-        tag.style.color = styles[type].color;
+        if (type === "SUBWAY") {
+          tag.classList.add("go-subway");
+          tag.style.setProperty("--ride-color", color);
+        } else tag.style.color = color;
       }
     }
     if (route.first?.stop) add(body, "p", "첫 승차 · " + route.first.stop);
@@ -298,10 +415,12 @@
     }
     button(actions, "다시 조회", () => loadRoute(active));
     $("route-card").hidden = false;
+    startLeaveCheck(route);
     drawRoute();
   }
 
   async function loadRoute(rule) {
+    stopLeaveCheck();
     const id = ++requestId;
     active = rule;
     shownRoute = null;
@@ -374,6 +493,7 @@
       return;
     }
     requestId++;
+    stopLeaveCheck();
     active = shownRoute = null;
     selectedEnd = place;
     awaitingPosition = true;
