@@ -4,7 +4,7 @@ services:
     command: uvicorn api.app.main:app --host 0.0.0.0 --port 8001 --reload
     ports: ["8001:8001"]
     volumes: [".:/app"]
-    env_file: [.env]          # KAKAO_REST_KEY
+    env_file: [.env]          # KAKAO_REST_KEY, SEOUL_SUBWAY_KEY (선택)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/openapi.json')"]
       interval: 5s

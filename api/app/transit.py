@@ -50,8 +50,13 @@ def _step(step: dict, night: bool) -> dict | None:
     if kind == "BUS" and not names:
         return None
     stops = [s["name"] for s in p.get("stops", [])]
-    return {"type": kind, "minutes": ceil(p["time"] / 60), "vehicles": names,
-            "from": stops[0] if stops else "", "to": stops[-1] if stops else "", "points": _points(step)}
+    result = {"type": kind, "minutes": ceil(p["time"] / 60), "vehicles": names,
+              "from": stops[0] if stops else "", "to": stops[-1] if stops else "", "points": _points(step)}
+    if kind == "SUBWAY":
+        result["stops"] = stops
+        result["types"] = list(dict.fromkeys(v["type"] for v in p.get("vehicles", [])
+                                             if v.get("type") and v["name"] in names))
+    return result
 
 
 def get(start: dict, end: dict, now: datetime) -> dict:

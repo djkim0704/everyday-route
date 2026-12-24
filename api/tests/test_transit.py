@@ -99,6 +99,18 @@ class TransitTest(unittest.TestCase):
         self.assertEqual([(r["minutes"], r["kind"]) for r in self.at(12)],
                          [(1, "BUS"), (2, "BUS"), (3, "BUS"), (10, "SUBWAY")])
 
+    def test_subway_steps_include_stations_and_vehicle_types(self):
+        entry = route(600, "4호선")
+        subway = entry["steps"][1]["properties"]
+        subway["type"] = "SUBWAY"
+        subway["vehicles"] = [{"name": "4호선", "type": "일반"}, {"name": "4호선", "type": "급행"}]
+        self.reply({"status": "OK", "routes": [entry]})
+        walking, ride = self.at(12)[0]["steps"]
+        self.assertNotIn("stops", walking)
+        self.assertNotIn("types", walking)
+        self.assertEqual(ride["stops"], ["서울역", "시청"])
+        self.assertEqual(ride["types"], ["일반", "급행"])
+
     def test_step_points(self):
         for path, expected in [
             ({"points": [[126.97, 37.55], [127.02, 37.49]]}, [[126.97, 37.55], [127.02, 37.49]]),

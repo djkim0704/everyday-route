@@ -1,15 +1,16 @@
 """자주 가는 길의 FastAPI 주소와 공통 오류 응답."""
 from datetime import datetime
+from typing import Annotated
 
 import httpx
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from starlette.exceptions import HTTPException
 
-from api.app import places, schedule, transit
+from api.app import arrivals, places, schedule, transit
 
 
 app = FastAPI(title="자주 가는 길")
@@ -82,3 +83,20 @@ def schedule_parse(body: ScheduleText):
         return schedule.parse(body.text)
     except schedule.ParseError as e:
         return _error(e.status, str(e))
+
+
+ArrivalText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class ArrivalRequest(BaseModel):
+    lines: list[ArrivalText] = Field(min_length=1, max_length=8)
+    types: list[ArrivalText] = Field(min_length=1, max_length=8)
+    stops: list[ArrivalText] = Field(min_length=2, max_length=100)
+
+
+@app.post("/arrivals")
+def arrival_search(body: ArrivalRequest):
+    try:
+        return {"trains": arrivals.get(body.lines, body.types, body.stops)}
+    except arrivals.Unavailable as e:
+        return _error(502, str(e))
