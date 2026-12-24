@@ -39,6 +39,13 @@
     </div>
 
     <fieldset>
+      <legend class="label">일정 유형</legend>
+      <div class="chips go-rule-types">
+        <label class="chip"><input type="radio" name="schedule" value="weekly" checked><span>요일 반복</span></label>
+        <label class="chip"><input type="radio" name="schedule" value="date"><span>날짜 하루</span></label>
+      </div>
+    </fieldset>
+    <fieldset id="rule-days">
       <legend class="label">요일</legend>
       <div class="day-presets" aria-label="요일 한 번에 고르기">
         <button type="button" class="go-button" data-days="Mon Tue Wed Thu Fri">평일</button>
@@ -55,6 +62,10 @@
         <label class="chip"><input type="checkbox" name="day" value="Sun"><span>일</span></label>
       </div>
     </fieldset>
+    <div id="rule-date-field" hidden>
+      <label class="label" for="rule-date">날짜</label>
+      <input class="input" id="rule-date" type="date" disabled>
+    </div>
     <div class="go-times">
       <div><label class="label" for="rule-from">시작 시각</label><input class="input" id="rule-from" type="time" required></div>
       <div><label class="label" for="rule-until">끝 시각</label><input class="input" id="rule-until" type="time" required></div>
@@ -131,17 +142,28 @@
     form.addEventListener("reset", clear);
   }
 
+  const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+  function dateLabel(date, today) {
+    const [year, month, day] = date.split("-");
+    const prefix = date.slice(0, 4) === today.slice(0, 4) ? "" : year + "년 ";
+    return prefix + Number(month) + "월 " + Number(day) + "일 (" + weekdays[dateValue(date).getUTCDay()] + ")";
+  }
+
   function showRules() {
     $("no-rules").hidden = rules.length > 0;
     $("clear-rules").hidden = !rules.length;
     const list = $("rule-list");
     list.replaceChildren();
-    for (const rule of rules) {
+    const today = seoulNow().date;
+    const past = rules.filter(r => r.date && r.date < today).sort((a, b) => dateOrder(b, a));
+    for (const rule of [...upcomingRules(rules, today), ...past]) {
       const row = add(list, "li", "");
       const info = add(row, "div", "");
       add(info, "strong", rule.name);
       add(info, "p", rule.start.name + " → " + rule.end.name);
-      add(info, "p", rule.days.map(day => days[day]).join("·") + " " + rule.from + "–" + rule.until);
+      const when = rule.date ? dateLabel(rule.date, today) : rule.days.map(day => days[day]).join("·");
+      add(info, "p", when + " " + rule.from + "–" + rule.until);
+      if (rule.date && rule.date < today) add(info, "p", "지난 일정");
       button(row, "삭제", () => saveRules(rules.filter(r => r !== rule), "등록한 곳을 지웠어요."),
         "go-button go-danger").setAttribute("aria-label", rule.name + " 삭제");
     }
@@ -168,22 +190,47 @@
     });
   }
 
+  const dateInput = $("rule-date");
+
+  function syncSchedule() {
+    const oneDay = form.elements.schedule.value === "date";
+    $("rule-days").hidden = $("rule-days").disabled = oneDay;
+    $("rule-date-field").hidden = dateInput.disabled = !oneDay;
+    dateInput.required = oneDay;
+    dateInput.min = seoulNow().date;
+  }
+
+  form.addEventListener("input", () => { $("save-status").textContent = ""; });
+  for (const radio of form.elements.schedule) radio.addEventListener("change", syncSchedule);
+  dateInput.addEventListener("focus", syncSchedule);
+  dateInput.addEventListener("invalid", () => {
+    $("save-status").textContent = dateInput.validity.rangeUnderflow
+      ? "지난 날짜는 등록할 수 없어요." : "일정 날짜를 골라 주세요.";
+  });
+
   form.addEventListener("submit", event => {
     event.preventDefault();
     const rule = {name: $("rule-name").value.trim(), start: picked.start, end: picked.end,
-      days: [...form.querySelectorAll("[name=day]:checked")].map(el => el.value),
       from: $("rule-from").value, until: $("rule-until").value};
+    const oneDay = form.elements.schedule.value === "date";
+    if (oneDay) rule.date = dateInput.value;
+    else rule.days = [...form.querySelectorAll("[name=day]:checked")].map(el => el.value);
+    const now = seoulNow();
     let error = "";
     if (!rule.name) error = "가는 곳의 이름을 입력해 주세요.";
     else if (!rule.start || !rule.end) error = "출발지와 도착지를 검색 결과에서 골라 주세요.";
-    else if (!rule.days.length) error = "요일을 하나 이상 골라 주세요.";
+    else if (!oneDay && !rule.days.length) error = "요일을 하나 이상 골라 주세요.";
     else if (rule.from >= rule.until) error = "끝 시각은 시작 시각보다 늦어야 해요.";
+    else if (oneDay && !dateValue(rule.date)) error = "일정 날짜를 골라 주세요.";
+    else if (oneDay && rule.date < now.date) error = "지난 날짜는 등록할 수 없어요.";
+    else if (oneDay && rule.date === now.date && rule.until <= now.time) error = "오늘 이미 끝난 시각이에요.";
     if (error) {
       $("save-status").textContent = error;
       return;
     }
     if (saveRules([...rules, rule], "이 기기에 저장했어요.")) {
       form.reset();
+      syncSchedule();
       $("open-map").hidden = false;
       $("open-map").focus();
     }
@@ -192,6 +239,7 @@
   $("clear-rules").addEventListener("click", () => {
     if (window.confirm("이 기기에 등록한 곳을 모두 지울까요?")) saveRules([], "등록한 곳을 모두 지웠어요.");
   });
+  syncSchedule();
   showRules();
 })();
 </script>

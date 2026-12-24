@@ -262,6 +262,7 @@ fieldset[hidden] { display: none; }
 .go-manage .go-times .input { padding-inline: 8px; }
 .go-manage :is(.day-presets, .chips) { display: flex; flex-wrap: wrap; gap: 6px; }
 .go-manage .day-presets { margin-bottom: 8px; }
+.go-manage .chips.go-rule-types { grid-template-columns: repeat(2, minmax(44px, 1fr)); }
 .go-manage .chips { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); }
 .go-manage .chip span { display: grid; place-items: center; min-width: 44px; min-height: 44px; color: var(--go-ink); }
 .go-manage .chip input:checked + span { border-color: var(--go-accent); color: white; background: var(--go-accent); }

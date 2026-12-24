@@ -44,7 +44,7 @@ docs/               설명 그림 png · src/(그림을 만드는 html)
 | `/results/{id}?job=` 상세 위 판정 과정 | `GET /results/jobs/{job_id}/{benefit_id}` | 원문 → 보정표 조건(`checked` 보정표로 봤는지 · `memo`) → 조건마다 충족/불충족/모름 → 최종 |
 | `/results/{id}` 상세 | `GET /results/{id}` | 지원금 하나의 상세 + 서류(`docs` · `docs_self` · `docs_official`) · `apply_url` · `contact` · 근거(`laws` · `local_laws`) |
 | `/` 지도 첫 화면 | `POST /routes` | 현재 위치 표시 · 시간에 맞는 등록 경로 조회 · 지도에 단계별 경로 표시 |
-| `/go` 장소 관리 | — | 장소 · 요일 · 시간 등록 및 삭제 (기기에 저장) |
+| `/go` 장소 관리 | — | 장소 · 요일 반복 또는 하루 일정 · 시간 등록 및 삭제 (기기에 저장) |
 | `/go/places?q=` | `GET /places?q=` | 등록할 장소 이름 검색 (최대 5개) |
 | `POST /go/route` | `POST /routes` | 출발 · 도착 좌표로 경로 조회 (최대 3개, 실시간 도착 미반영) |
 

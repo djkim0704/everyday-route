@@ -272,17 +272,22 @@
   observer.observe($("go-map"));
   observer.observe(document.querySelector(".go-map-status"));
 
+  const now = seoulNow();
   let storageError = false;
   try {
-    rules = readRules();
+    rules = upcomingRules(readRules(), now.date);
   } catch {
     storageError = true;
   }
   const choices = $("route-choices");
-  for (const rule of rules) button(choices, rule.name, () => loadRoute(rule)).setAttribute("aria-pressed", "false");
+  for (const rule of rules) {
+    const label = rule.date ? rule.name + " · " + (rule.date === now.date ? "오늘"
+      : rule.date.slice(5).split("-").map(Number).join("/")) : rule.name;
+    button(choices, label, () => loadRoute(rule)).setAttribute("aria-pressed", "false");
+  }
   choices.hidden = !rules.length;
   if (!rules.length) $("manage").textContent = "장소 등록";
-  const match = matchingRule(rules);
+  const match = matchingRule(rules, now);
   if (match) loadRoute(match);
   else if (storageError) status("route-status", "저장한 장소를 읽지 못했어요.");
   else status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." :
