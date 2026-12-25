@@ -12,13 +12,14 @@
 
 | 위치 | 넣는 것 |
 |---|---|
-| 프로젝트 최상위 | `api/` · `ui/`와 실행·설정·안내 파일 |
+| 프로젝트 최상위 | `api/` · `ui/` · `docs/`와 실행·설정·안내 파일 |
 | `api/` 최상위 | `__init__.py`만 |
 | `api/app/` | API 서버가 쓰는 코드. 파일 하나에 한 가지 일을 둔다 |
 | `api/tests/` | API 테스트 |
 | `ui/` 최상위 | `manage.py`와 폴더 |
 | `ui/config/` | Django 설정 |
 | `ui/pages/` | 화면 코드 · `templates/` · `css/` |
+| `docs/` | 개발 안내(`DEVELOPMENT.md`)와 README 사진(`images/`) |
 
 ## 작업할 때는 스킬 먼저
 
