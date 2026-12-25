@@ -5,20 +5,46 @@
 <main class="go go-home">
   <div id="go-map" aria-label="현재 위치와 대중교통 경로 지도" data-key="{{ kakao_js_key }}"></div>
   <h1 class="go-sr-only">자주 가는 길</h1>
-  <div class="go-map-status">
+  <div id="search-panel" class="go-map-status">
     <div id="trip-search" class="go-search">
-      <button id="trip-start" class="go-trip-row" type="button" hidden><span>출발</span><strong></strong></button>
-      <button id="trip-end" class="go-trip-row" type="button" hidden><span>도착</span><strong></strong></button>
-      <div id="place-editor" class="go-place-editor">
-        <label id="search-label" class="go-sr-only" for="place-search">어디로 갈까요?</label>
-        <input id="place-search" type="search" placeholder="어디로 갈까요?" maxlength="100" autocomplete="off">
-        <button id="search-place" class="go-button" type="button">검색</button>
-        <button id="clear-search" class="go-button" type="button" hidden>지우기</button>
-        <button id="close-search" class="go-button" type="button" hidden>닫기</button>
+      <button id="close-search" class="go-button go-search-icon" type="button" aria-label="검색 닫기" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg>
+      </button>
+      <div class="go-trip-fields">
+        <button id="open-search" class="go-search-trigger" type="button">어디로 갈까요?</button>
+        <button id="trip-start" class="go-trip-row" type="button" hidden><span class="go-trip-label">출발</span><strong></strong></button>
+        <button id="trip-end" class="go-trip-row" type="button" hidden><span class="go-trip-label go-trip-label-end">도착</span><strong></strong></button>
+        <div id="place-editor" class="go-place-editor" hidden>
+          <span id="edit-trip-label" class="go-trip-label" aria-hidden="true" hidden></span>
+          <label id="search-label" class="go-sr-only" for="place-search">어디로 갈까요?</label>
+          <input id="place-search" type="search" placeholder="어디로 갈까요?" maxlength="100" autocomplete="off" enterkeyhint="search">
+          <button id="clear-search" class="go-button go-search-icon" type="button" aria-label="검색어 지우기" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="go-trip-actions">
+        <button id="clear-trip" class="go-button go-search-icon" type="button" aria-label="경로 지우기" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+        </button>
+        <button id="swap-trip" class="go-button go-search-icon" type="button" aria-label="출발과 도착 바꾸기" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 16V4m-3 3 3-3 3 3m5-3v12m-3-3 3 3 3-3"/></svg>
+        </button>
       </div>
     </div>
-    <p id="search-status" role="status"></p>
-    <ul id="place-results" hidden></ul>
+    <div id="place-list" class="go-place-list" hidden>
+      <div id="recent-heading" class="go-recent-heading" hidden>
+        <h2>최근 찾은 곳</h2>
+        <button id="clear-recent" class="go-button" type="button">모두 지우기</button>
+      </div>
+      <div id="search-location-status" role="status" hidden></div>
+      <ul id="place-results"></ul>
+      <template id="recent-remove-icon">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+      </template>
+      <div id="search-message" class="go-search-message" hidden></div>
+    </div>
+    <div id="search-status" class="go-sr-only" role="status"></div>
     <p id="map-status" role="status"></p>
     <p id="location-status" role="status"></p>
   </div>
@@ -99,6 +125,7 @@
   let locationPending = false, awaitingPosition = null, selectedEnd = null;
   let searchId = 0;
   let editing = null;
+  let fitAfterSearch = false, lastFitLayout;
   let followLocation = false;
   let walkCache = null;
   let viewingWalk = false;
@@ -108,6 +135,7 @@
 
   function status(id, message) {
     $(id).textContent = message;
+    if (id === "location-status") $("search-location-status").textContent = message;
   }
 
   function showRouteReason(message) {
@@ -134,17 +162,28 @@
     return route?.kind === "WALK" ? WALK_NOTE : ESTIMATED_NOTE;
   }
 
-  function fitRoute() {
+  function fitLayout() {
+    const mapRect = $("go-map").getBoundingClientRect();
+    const top = Math.ceil($("search-panel").getBoundingClientRect().bottom - mapRect.top + 36);
+    const bottom = Math.ceil(mapRect.bottom - $("go-bottom").getBoundingClientRect().top + 16);
+    return {top, bottom, key: [mapRect.width, mapRect.height, top, bottom].join(",")};
+  }
+
+  function fitRoute(force = false) {
     if (!map || !shownRoute || followLocation) return;
+    if (editing) {
+      if (force) fitAfterSearch = true;
+      return;
+    }
+    const {top, bottom, key} = fitLayout();
+    if (!force && key === lastFitLayout) return;
+    lastFitLayout = key;
     const bounds = new maps.LatLngBounds();
     bounds.extend(new maps.LatLng(active.start.lat, active.start.lng));
     bounds.extend(new maps.LatLng(active.end.lat, active.end.lng));
     for (const step of shownRoute.steps) {
       for (const [lng, lat] of step.points || []) bounds.extend(new maps.LatLng(lat, lng));
     }
-    const mapRect = $("go-map").getBoundingClientRect();
-    const top = Math.ceil(document.querySelector(".go-map-status").getBoundingClientRect().bottom - mapRect.top + 36);
-    const bottom = Math.ceil(mapRect.bottom - $("go-bottom").getBoundingClientRect().top + 16);
     map.setBounds(bounds, top, 28, bottom, 28);
   }
 
@@ -170,8 +209,8 @@
       overlays.push(new maps.CustomOverlay({map, position: new maps.LatLng(place.lat, place.lng),
         content: pin, yAnchor: 1.15, zIndex: 4}));
     }
-    if (shownRoute) fitRoute();
-    else if (!followLocation) map.setCenter(new maps.LatLng(end.lat, end.lng));
+    if (shownRoute) fitRoute(true);
+    else if (!followLocation && !editing) map.setCenter(new maps.LatLng(end.lat, end.lng));
   }
 
   function showPosition() {
@@ -183,8 +222,8 @@
     dot.setAttribute("role", "img");
     dot.setAttribute("aria-label", "현재 위치");
     positionDot = new maps.CustomOverlay({map, position: point, content: dot, zIndex: 3});
-    if (followLocation || (!active && !selectedEnd)) map.setCenter(point);
-    if (followLocation) map.setLevel(5);
+    if (!editing && (followLocation || (!active && !selectedEnd))) map.setCenter(point);
+    if (!editing && followLocation) map.setLevel(5);
   }
 
   function locate(manual = false) {
@@ -638,7 +677,12 @@
 
   const searchInput = $("place-search");
   const results = $("place-results");
+  const searchPanel = $("search-panel");
+  const home = searchPanel.closest(".go-home");
+  const mobileSearch = matchMedia("(width < 640px)");
   const recentKey = "go-recent";
+  const searches = new Map();
+  let searchTimer, searchReturn, renderedQuery, restoringSearchFocus = false;
 
   function readRecent() {
     try {
@@ -650,27 +694,46 @@
     }
   }
 
-  function saveRecent({name, address, lat, lng}) {
+  function writeRecent(places) {
     try {
-      const recent = readRecent().filter(place => place.lat !== lat || place.lng !== lng);
-      localStorage.setItem(recentKey, JSON.stringify([
-        {name, address: typeof address === "string" ? address : "", lat, lng}, ...recent.slice(0, 4)
-      ]));
+      if (places.length) localStorage.setItem(recentKey, JSON.stringify(places));
+      else localStorage.removeItem(recentKey);
     } catch {
       // 검색과 경로 조회는 저장 없이도 계속한다.
     }
   }
 
-  function clearResults() {
-    searchId++;
-    results.replaceChildren();
-    results.hidden = true;
-    status("search-status", "");
+  function samePlace(a, b) {
+    return a.lat === b.lat && a.lng === b.lng;
+  }
+
+  function saveRecent({name, address, category, lat, lng}) {
+    const place = {name, address: typeof address === "string" ? address : "",
+      category: typeof category === "string" ? category : "", lat, lng};
+    writeRecent([place, ...readRecent().filter(item => !samePlace(item, place)).slice(0, 4)]);
+  }
+
+  function updateSearchViewport() {
+    const modal = Boolean(editing && mobileSearch.matches);
+    $("go-map").inert = $("go-bottom").inert = modal;
+    if (modal) {
+      searchPanel.setAttribute("role", "dialog");
+      searchPanel.setAttribute("aria-modal", "true");
+      searchPanel.setAttribute("aria-label", "장소 검색");
+    } else {
+      for (const attr of ["role", "aria-modal", "aria-label"]) searchPanel.removeAttribute(attr);
+    }
+    const viewport = window.visualViewport;
+    if (modal && viewport) {
+      searchPanel.style.setProperty("--search-height", viewport.height + "px");
+      searchPanel.style.setProperty("--search-top", viewport.offsetTop + "px");
+    }
   }
 
   function paintSearch() {
     const end = active?.end || selectedEnd;
     const editor = $("place-editor");
+    $("open-search").hidden = Boolean(end || editing);
     $("trip-start").hidden = !end || editing === "start";
     $("trip-end").hidden = !end || editing === "end";
     $("trip-start").lastElementChild.textContent = active?.start.name
@@ -678,33 +741,54 @@
     $("trip-end").lastElementChild.textContent = end?.name || "";
     const row = $("trip-" + (editing === "start" ? "start" : "end"));
     if (editor.nextElementSibling !== row) row.before(editor);
-    editor.hidden = Boolean(end && !editing);
+    editor.hidden = $("place-list").hidden = $("close-search").hidden = !editing;
+    $("clear-search").hidden = !searchInput.value;
+    $("clear-trip").hidden = !end || Boolean(editing);
+    $("swap-trip").hidden = !active?.start || Boolean(editing);
+    $("search-location-status").hidden = editing !== "start";
     const label = editing === "start" ? "출발지 검색" : editing === "end" ? "도착지 검색" : "어디로 갈까요?";
     searchInput.placeholder = $("search-label").textContent = label;
-    $("close-search").hidden = !editing;
-    $("clear-search").hidden = !searchInput.value && !selectedEnd;
+    const marker = $("edit-trip-label");
+    marker.hidden = !end || !editing;
+    marker.textContent = editing === "start" ? "출발" : "도착";
+    marker.classList.toggle("go-trip-label-end", editing === "end");
     $("go-sheet").classList.toggle("go-has-destination", Boolean(end));
+    home.classList.toggle("go-search-open", Boolean(editing));
+    updateSearchViewport();
   }
 
   function resetEditor() {
     if (awaitingPosition === "edit") awaitingPosition = null;
     editing = null;
     searchInput.value = "";
-    clearResults();
+    renderedQuery = null;
+    clearTimeout(searchTimer);
+    searchId++;
+    status("search-status", "");
   }
 
-  function editEndpoint(kind) {
+  function editEndpoint(kind, trigger) {
+    if (!editing) searchReturn = trigger;
     resetEditor();
     editing = kind;
     paintSearch();
+    showRecent();
     searchInput.focus();
   }
 
-  function cancelEdit() {
-    const row = $("trip-" + editing);
+  function focusSearchReturn(target) {
+    restoringSearchFocus = true;
+    target?.focus();
+    restoringSearchFocus = false;
+  }
+
+  function closeSearch(restoreFocus = true) {
     resetEditor();
     paintSearch();
-    row.focus();
+    if (restoreFocus) focusSearchReturn(searchReturn);
+    if (fitAfterSearch) fitRoute(true);
+    else lastFitLayout = fitLayout().key;
+    fitAfterSearch = false;
   }
 
   function currentPlace() {
@@ -736,16 +820,16 @@
       return;
     }
     status("route-status", "");
-    if (!editing) editEndpoint("start");
-    if (editing === "start") status("search-status", selectedEnd.name + "까지 갈 출발지를 검색해 주세요.");
+    if (!editing) editEndpoint("start", $("trip-start"));
   }
 
   function choosePlace(place) {
-    const kind = editing || "end";
+    const kind = editing === "start" ? "start" : "end";
     const end = kind === "start" ? active?.end || selectedEnd : place;
     const start = kind === "start" ? place : active?.start || currentPlace();
     if (kind === "end") saveRecent(place);
     resetEditor();
+    fitAfterSearch = false;
     awaitingPosition = null;
     showRouteReason(end.name + "까지");
     if (start) {
@@ -763,105 +847,179 @@
     continueFromPosition();
   }
 
-  function showPlaces(places, recent = false) {
-    results.setAttribute("aria-label", recent ? "최근 찾은 곳" : "검색 결과");
-    if (editing === "start") button(add(results, "li", ""), "현재 위치", useCurrentPosition);
-    if (recent) add(results, "li", "최근 찾은 곳").className = "go-recent-heading";
-    for (const place of places) {
-      const row = button(add(results, "li", ""), "", () => choosePlace(place));
-      add(row, "strong", place.name);
-      if (place.address) add(row, "span", place.address);
-    }
-    if (recent) {
-      button(add(results, "li", ""), "모두 지우기", () => {
-        try {
-          localStorage.removeItem(recentKey);
-        } catch {
-          // 저장소를 사용할 수 없어도 목록을 닫는다.
-        }
-        searchInput.focus();
-        clearResults();
-        if (editing === "start") showPlaces([]);
-      });
-    }
-    results.hidden = !results.childElementCount;
+  function distanceTo(place) {
+    const here = currentPlace();
+    if (!here) return "";
+    const radians = degrees => degrees * Math.PI / 180;
+    const h = Math.sin(radians(place.lat - here.lat) / 2) ** 2
+      + Math.cos(radians(here.lat)) * Math.cos(radians(place.lat)) * Math.sin(radians(place.lng - here.lng) / 2) ** 2;
+    return kmLabel(12742000 * Math.asin(Math.sqrt(Math.min(h, 1))));
   }
 
-  function showIdleResults() {
-    if (searchInput.value.trim() || !results.hidden) return;
-    const recent = readRecent();
-    showPlaces(recent, Boolean(recent.length));
-  }
-
-  async function searchPlaces() {
-    clearResults();
-    const id = searchId;
-    const query = searchInput.value.trim();
+  function highlight(name, text, query) {
     if (!query) {
-      showIdleResults();
+      name.textContent = text;
       return;
     }
+    const lower = text.toLowerCase();
+    const needle = query.toLowerCase();
+    let offset = 0, match;
+    while ((match = lower.indexOf(needle, offset)) !== -1) {
+      name.append(document.createTextNode(text.slice(offset, match)));
+      add(name, "mark", text.slice(match, match + query.length));
+      offset = match + query.length;
+    }
+    name.append(document.createTextNode(text.slice(offset)));
+  }
+
+  function showPlaces(places, query = "", message = "") {
+    renderedQuery = query;
+    const recent = !query;
+    $("recent-heading").hidden = !recent;
+    $("clear-recent").hidden = !places.length;
+    results.setAttribute("aria-label", recent ? "최근 찾은 곳" : "검색 결과");
+    results.replaceChildren();
+    if (editing === "start") button(add(results, "li", ""), "현재 위치", useCurrentPosition, "go-place-choice");
+    for (const place of places) {
+      const row = add(results, "li", "");
+      const choice = button(row, "", () => choosePlace(place), "go-place-choice");
+      const copy = add(choice, "span", "");
+      const heading = add(copy, "span", "");
+      heading.className = "go-place-name";
+      highlight(add(heading, "strong", ""), place.name, query);
+      if (typeof place.category === "string" && place.category) add(heading, "small", place.category);
+      if (place.address) add(copy, "span", place.address).className = "go-place-address";
+      const distance = distanceTo(place);
+      if (distance) add(choice, "span", distance).className = "go-place-distance";
+      if (recent) {
+        const remove = button(row, "", () => {
+          writeRecent(readRecent().filter(item => !samePlace(item, place)));
+          searchInput.focus();
+          showRecent();
+        }, "go-button go-search-icon");
+        remove.append($("recent-remove-icon").content.cloneNode(true));
+        remove.setAttribute("aria-label", place.name + " 지우기");
+      }
+    }
+    status("search-message", message);
+    $("search-message").hidden = !message;
+    $("place-list").scrollTop = 0;
+    status("search-status", message || (recent ? "최근 찾은 곳 " : "검색 결과 ") + places.length + "개");
+  }
+
+  function showRecent() {
+    const recent = readRecent();
+    showPlaces(recent, "", recent.length ? "" : "최근 찾은 곳이 없어요.");
+  }
+
+  function searchQuery() {
+    return searchInput.value.trim().replace(/\s+/gu, " ");
+  }
+
+  function queueSearch(immediate = false) {
+    clearTimeout(searchTimer);
+    const id = ++searchId;
+    const query = searchQuery();
+    if (!query) {
+      showRecent();
+      return;
+    }
+    if ([...query.replace(/\s/gu, "")].length < 2) {
+      showPlaces([], query, "두 글자 이상 입력해 주세요.");
+      return;
+    }
+    if (renderedQuery === query) {
+      status("search-status", $("search-message").textContent);
+      return;
+    }
+    if (immediate) searchPlaces(query, id);
+    else searchTimer = setTimeout(() => searchPlaces(query, id), 300);
+  }
+
+  async function searchPlaces(query, id) {
     status("search-status", "장소를 찾고 있어요.");
+    if (!searches.has(query)) {
+      const request = getData("{% url 'go_places' %}?" + new URLSearchParams({q: query}))
+        .then(data => data.places.filter(validPlace).slice(0, 10));
+      searches.set(query, request);
+      if (searches.size > 40) searches.delete(searches.keys().next().value);
+    }
+    const request = searches.get(query);
     try {
-      const data = await getData("{% url 'go_places' %}?" + new URLSearchParams({q: query}));
+      const places = await request;
       if (id !== searchId) return;
-      const places = data.places.filter(validPlace).slice(0, 5);
-      showPlaces(places);
-      status("search-status", places.length ? "" : "검색된 장소가 없어요.");
+      showPlaces(places, query, places.length ? "" : "'" + query + "' 검색 결과가 없어요.");
     } catch (error) {
-      if (id === searchId) status("search-status", error.message);
+      if (searches.get(query) === request) searches.delete(query);
+      if (id === searchId) {
+        showPlaces([], query, error.message);
+        renderedQuery = null;
+      }
     }
   }
 
-  searchInput.addEventListener("focus", showIdleResults);
-  searchInput.addEventListener("click", showIdleResults);
+  $("open-search").addEventListener("focus", () => {
+    if (!editing && !restoringSearchFocus) editEndpoint("initial", $("open-search"));
+  });
+  $("open-search").addEventListener("click", () => {
+    if (!editing) editEndpoint("initial", $("open-search"));
+  });
+  $("trip-start").addEventListener("click", () => editEndpoint("start", $("trip-start")));
+  $("trip-end").addEventListener("click", () => editEndpoint("end", $("trip-end")));
+  $("close-search").addEventListener("click", () => closeSearch());
+  $("clear-search").addEventListener("click", () => {
+    searchInput.value = "";
+    paintSearch();
+    searchInput.focus();
+    queueSearch();
+  });
+  $("clear-recent").addEventListener("click", () => {
+    writeRecent([]);
+    searchInput.focus();
+    showRecent();
+  });
+  $("clear-trip").addEventListener("click", () => {
+    requestId++;
+    walkSeq++;
+    stopLeaveCheck();
+    active = shownRoute = selectedEnd = awaitingPosition = null;
+    fitAfterSearch = followLocation = false;
+    for (const choice of $("route-choices").children) choice.setAttribute("aria-pressed", "false");
+    $("route-card").hidden = $("retry-route").hidden = true;
+    showRouteReason("");
+    status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." : "");
+    paintSearch();
+    drawRoute();
+    showPosition();
+    focusSearchReturn($("open-search"));
+  });
+  $("swap-trip").addEventListener("click", () => {
+    const {start, end} = active;
+    showRouteReason(start.name + "까지");
+    loadRoute({name: start.name, start: end, end: start});
+  });
   searchInput.addEventListener("input", () => {
     if (awaitingPosition === "edit") awaitingPosition = null;
-    clearResults();
-    paintSearch();
-    showIdleResults();
+    $("clear-search").hidden = !searchInput.value;
+    queueSearch();
   });
   searchInput.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    searchPlaces();
+    queueSearch(true);
   });
   document.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
-    if (editing || !results.hidden || $("trip-search").contains(event.target)) {
+    if (editing && event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
-      if (editing) cancelEdit();
-      else {
-        const inResults = results.contains(document.activeElement);
-        if (inResults) searchInput.focus();
-        clearResults();
-      }
+      closeSearch();
     }
   });
-  function dismissOutside(event) {
-    if (!$("trip-search").contains(event.target) && !results.contains(event.target)) clearResults();
-  }
-  document.addEventListener("pointerdown", dismissOutside);
-  document.addEventListener("focusin", dismissOutside);
-  $("trip-start").addEventListener("click", () => editEndpoint("start"));
-  $("trip-end").addEventListener("click", () => editEndpoint("end"));
-  $("close-search").addEventListener("click", cancelEdit);
-  $("search-place").addEventListener("click", searchPlaces);
-  $("clear-search").addEventListener("click", () => {
-    clearResults();
-    searchInput.value = "";
-    if (selectedEnd) {
-      resetEditor();
-      selectedEnd = awaitingPosition = null;
-      showRouteReason("");
-      status("route-status", rules.length ? "등록한 곳을 골라 경로를 확인하세요." : "");
-      drawRoute();
-      showPosition();
-    }
-    paintSearch();
-    searchInput.focus();
-    showIdleResults();
+  document.addEventListener("pointerdown", event => {
+    if (editing && !mobileSearch.matches && !searchPanel.contains(event.target)) closeSearch(false);
   });
+  mobileSearch.addEventListener("change", updateSearchViewport);
+  window.visualViewport?.addEventListener("resize", updateSearchViewport);
+  window.visualViewport?.addEventListener("scroll", updateSearchViewport);
 
   $("route-title").tabIndex = -1;
   $("locate").addEventListener("click", () => locate(true));
@@ -874,7 +1032,7 @@
     followLocation = false;
     fitRoute();
   });
-  const observer = new ResizeObserver(fitRoute);
+  const observer = new ResizeObserver(() => fitRoute());
   observer.observe($("go-bottom"));
   observer.observe($("go-map"));
   observer.observe(document.querySelector(".go-map-status"));

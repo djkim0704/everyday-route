@@ -19,6 +19,7 @@ fieldset { border: 0; min-width: 0; }
   --go-fill: #f2f4f5;
   --go-accent: #15191c;
   --go-line: #e3e6e8;
+  --go-location-blue: #2257a5;
   font: 1rem/1.5 system-ui, sans-serif;
   color: var(--go-ink);
   color-scheme: light;
@@ -132,7 +133,7 @@ fieldset { border: 0; min-width: 0; }
 .go-home .go-route-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .go-home .go-route-actions:empty { display: none; }
 .go-home #retry-route { margin-top: 8px; background: transparent; }
-.go-home .go-position { display: block; width: 17px; height: 17px; border: 3px solid white; border-radius: 50%; background: #2257a5; box-shadow: 0 0 0 2px #2257a5; }
+.go-home .go-position { display: block; width: 17px; height: 17px; border: 3px solid white; border-radius: 50%; background: var(--go-location-blue); box-shadow: 0 0 0 2px var(--go-location-blue); }
 .go-home .go-map-pin {
   display: block; padding: 3px 7px; white-space: nowrap; border: 1px solid var(--go-ink);
   border-radius: 8px; background: var(--go-ink); color: white; font-size: .875rem;
@@ -158,7 +159,7 @@ fieldset { border: 0; min-width: 0; }
 .go-manage .chip input:checked + span { border-color: var(--go-accent); color: white; background: var(--go-accent); }
 .go-manage .chip input:focus-visible + span { outline: 3px solid var(--go-accent); outline-offset: 2px; }
 .go-manage ul { list-style: none; padding: 0; margin: 0; }
-.go-manage .place-list li { margin-top: 6px; }
+.go-manage .place-list { max-height: 320px; overflow: auto; }
 .go-manage :is(.place-status, #save-status, #no-rules) { color: var(--go-muted); margin-top: 6px; }
 .go-manage :is(.place-status, #save-status):empty { display: none; }
 .go-manage #rule-list li { display: flex; justify-content: space-between; align-items: start; gap: 8px; padding-block: 10px; }
@@ -167,34 +168,90 @@ fieldset { border: 0; min-width: 0; }
 .go-manage #rule-list button { flex: 0 0 auto; }
 
 .go-home .go-search {
-  display: grid; padding: 4px;
+  display: flex; align-items: start; min-width: 0; padding: 4px;
   background: var(--go-surface); border: 1px solid var(--go-line); border-radius: 16px;
 }
 .go-home .go-search:has(#place-search:focus) {
   border-color: var(--go-ink); box-shadow: inset 0 0 0 1px var(--go-ink);
 }
-.go-home #place-search:focus { outline: none; }
-.go-home .go-search button:focus-visible { outline-offset: -3px; }
-.go-home .go-place-editor { display: flex; align-items: center; gap: 4px; }
-.go-home .go-trip-row {
+.go-home .go-search button:focus-visible, .go .go-place-choice:focus-visible,
+.go-home .go-place-list button:focus-visible { outline-offset: -3px; }
+.go-home .go-trip-fields { display: grid; flex: 1; min-width: 0; }
+.go-home .go-trip-actions { display: grid; }
+.go-home .go-place-editor { display: flex; align-items: center; min-width: 0; }
+.go-home .go-search-icon {
+  flex: 0 0 44px; width: 44px; padding: 0; background: transparent; color: var(--go-muted);
+}
+.go-home #close-search { color: var(--go-ink); }
+.go :is(.go-search-icon, .go-heading a) svg {
+  display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75px;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.go-home #place-results .go-search-icon svg { width: 16px; height: 16px; opacity: .8; }
+.go-home #place-results .go-search-icon path { vector-effect: non-scaling-stroke; }
+.go-home :is(.go-trip-row, .go-search-trigger) {
   display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 8px;
   border: 0; border-radius: 12px; background: transparent; color: var(--go-ink); text-align: left; cursor: pointer;
 }
-.go-home .go-trip-row::before {
-  content: ""; flex: 0 0 10px; height: 10px; border: 1px solid var(--go-ink); border-radius: 50%;
+.go-home .go-search-trigger { color: var(--go-muted); }
+.go-home .go-trip-label { display: flex; align-items: center; gap: 8px; flex: none; color: var(--go-muted); font-size: .875rem; }
+.go-home .go-trip-label::before {
+  content: ""; flex: none; width: 10px; height: 10px; border: 1px solid var(--go-ink); border-radius: 50%;
 }
-.go-home #trip-end::before { background: var(--go-ink); }
-.go-home .go-trip-row span { flex: none; color: var(--go-muted); font-size: .875rem; }
+.go-home .go-trip-label-end::before { background: var(--go-ink); }
 .go-home .go-trip-row strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.go-home #place-search { flex: 1; min-width: 0; min-height: 44px; padding-inline: 8px; border: 0; background: transparent; }
-.go-home #place-results { min-height: 0; overflow: auto; list-style: none; background: var(--go-surface); border-radius: 12px; border: 1px solid var(--go-line); }
-.go-home #place-results button {
-  display: grid; width: 100%; justify-content: start; text-align: left; border-radius: 0;
-  background: var(--go-surface); color: var(--go-ink);
+.go-home #place-search {
+  flex: 1; width: 100%; min-width: 0; min-height: 44px; padding-inline: 8px;
+  border: 0; background: transparent; color: var(--go-ink); font-size: max(16px, 1rem);
 }
-.go-home #place-results li + li { border-top: 1px solid var(--go-line); margin: 0; }
-.go-home #place-results span { color: var(--go-muted); font-size: .8125rem; }
-.go-home #place-results .go-recent-heading { padding: 6px 12px; color: var(--go-muted); font-size: .8125rem; }
+.go-home #place-search:focus { outline: none; }
+.go-home .go-place-editor:has(#edit-trip-label:not([hidden])) { padding-inline-start: 8px; }
+.go-home .go-place-editor:has(#edit-trip-label:not([hidden])) #place-search { padding-inline-end: 0; }
+.go-home.go-search-open .go-map-status {
+  bottom: max(12px, env(safe-area-inset-bottom)); max-height: none; pointer-events: none;
+}
+.go-home.go-search-open :is(.go-search, .go-place-list) { pointer-events: auto; }
+.go-home.go-search-open .go-bottom { visibility: hidden; }
+.go-home.go-search-open :is(#map-status, #location-status) { display: none; }
+.go-home .go-place-list {
+  min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain;
+  background: var(--go-surface); border-radius: 16px; border: 1px solid var(--go-line);
+}
+.go-home #place-results { list-style: none; }
+.go :is(#place-results, .place-list) li {
+  display: flex; align-items: center; margin: 0;
+}
+.go :is(#place-results, .place-list) li + li { border-top: 1px solid var(--go-line); }
+.go .go-place-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1;
+  min-width: 0; min-height: 44px; padding: 9px 13px; border: 0; background: transparent;
+  color: var(--go-ink); text-align: left; cursor: pointer;
+}
+.go .go-place-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.go .go-place-name mark { background: transparent; color: var(--go-location-blue); }
+.go .go-place-address { display: block; }
+.go :is(.go-place-name small, .go-place-address, .go-place-distance, #search-location-status) {
+  color: var(--go-muted); font-size: .8125rem;
+}
+.go-home .go-place-distance { flex: none; }
+.go-home .go-recent-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 10px 4px; }
+.go-home .go-recent-heading h2 { font-size: .875rem; }
+.go-home .go-recent-heading button { background: transparent; color: var(--go-muted); }
+.go-home #search-location-status:not(:empty) { padding: 6px 10px; }
+.go-home .go-search-message {
+  display: grid; flex: 1; min-height: 120px; place-items: center; padding: 16px; text-align: center; color: var(--go-muted);
+}
+
+@media (width < 640px) {
+  .go-home.go-search-open #go-map { visibility: hidden; }
+  .go-home.go-search-open .go-map-status {
+    position: fixed; inset: var(--search-top, 0px) 0 auto; height: 100dvh;
+    max-height: var(--search-height, 100dvh); gap: 8px; pointer-events: auto; background: var(--go-surface);
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+  }
+  .go-home .go-place-list { flex: 1; border: 0; border-radius: 0; }
+}
 .go-manage #go-form h3 { margin: 0; font-size: 1rem; }
 .go-manage .go-speech { display: grid; gap: 6px; padding: 12px; background: var(--go-fill); border-radius: 12px; }
 .go-manage .go-speech .input { background: var(--go-surface); }
