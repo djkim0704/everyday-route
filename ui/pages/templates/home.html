@@ -683,6 +683,7 @@
   const recentKey = "go-recent";
   const searches = new Map();
   let searchTimer, searchReturn, renderedQuery, restoringSearchFocus = false;
+  let leavingSearchEntry = false;
 
   function readRecent() {
     try {
@@ -771,6 +772,7 @@
     if (!editing) searchReturn = trigger;
     resetEditor();
     editing = kind;
+    syncSearchHistory();
     paintSearch();
     showRecent();
     searchInput.focus();
@@ -783,13 +785,38 @@
   }
 
   function closeSearch(restoreFocus = true) {
+    if (!editing) return;
     resetEditor();
+    syncSearchHistory();
     paintSearch();
     if (restoreFocus) focusSearchReturn(searchReturn);
     if (fitAfterSearch) fitRoute(true);
     else lastFitLayout = fitLayout().key;
     fitAfterSearch = false;
   }
+
+  function syncSearchHistory(fromPop = false) {
+    const searchEntry = history.state?.goSearch === true;
+    if (fromPop) {
+      if (leavingSearchEntry) {
+        // 닫기 직후 다시 열었다면 이전 칸으로 돌아온 뒤 새 칸을 쌓는다.
+        leavingSearchEntry = false;
+        if (!editing) return;
+      } else {
+        if (!searchEntry) closeSearch();
+        return;
+      }
+    }
+    if (leavingSearchEntry) return;
+    if (editing && !searchEntry) history.pushState({goSearch: true}, "");
+    else if (!editing && searchEntry) {
+      leavingSearchEntry = true;
+      history.back();
+    }
+  }
+
+  window.addEventListener("popstate", () => syncSearchHistory(true));
+  syncSearchHistory();
 
   function currentPlace() {
     const place = {name: "현재 위치", lat: position?.latitude, lng: position?.longitude};
@@ -828,8 +855,8 @@
     const end = kind === "start" ? active?.end || selectedEnd : place;
     const start = kind === "start" ? place : active?.start || currentPlace();
     if (kind === "end") saveRecent(place);
-    resetEditor();
     fitAfterSearch = false;
+    closeSearch(false);
     awaitingPosition = null;
     showRouteReason(end.name + "까지");
     if (start) {
@@ -1050,7 +1077,7 @@
     const label = rule.date ? rule.name + " · " + dateLabel(rule.date) : rule.name;
     button(choices, label, () => {
       showRouteReason(rule.name + "까지");
-      resetEditor();
+      closeSearch(false);
       loadRoute(rule);
     }).setAttribute("aria-pressed", "false");
   }
