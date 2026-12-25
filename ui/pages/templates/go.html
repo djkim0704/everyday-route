@@ -3,7 +3,9 @@
 {% block content %}
 <main class="go go-manage">
   <header class="go-heading">
-    <a class="go-button" href="{% url 'home' %}">‹ 지도</a>
+    <a class="go-button" href="{% url 'home' %}" aria-label="지도로 돌아가기">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg>지도
+    </a>
     <h1>자주 가는 곳</h1>
   </header>
   <section class="go-panel" aria-labelledby="saved-title">
@@ -150,14 +152,21 @@
         status.textContent = places.length ? "목록에서 장소를 골라 주세요." : "검색된 장소가 없어요.";
         for (const p of places) {
           const label = p.address ? p.name + " · " + p.address : p.name;
-          button(add(results, "li", ""), label, () => {
+          const choice = button(add(results, "li", ""), "", () => {
             edits++;
             picked[kind] = {name: p.name, lat: p.lat, lng: p.lng};
             input.value = p.name;
             status.textContent = "선택한 장소 · " + label;
             results.replaceChildren();
             estimateDeparture();
-          });
+          }, "go-place-choice");
+          choice.setAttribute("aria-label", label);
+          const copy = add(choice, "span", "");
+          const heading = add(copy, "span", "");
+          heading.className = "go-place-name";
+          add(heading, "strong", p.name);
+          if (p.category) add(heading, "small", p.category);
+          if (p.address) add(copy, "span", p.address).className = "go-place-address";
         }
       } catch (err) {
         if (id === searchId) status.textContent = err.message;
