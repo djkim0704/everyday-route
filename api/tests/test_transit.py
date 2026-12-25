@@ -177,13 +177,30 @@ class TransitTest(unittest.TestCase):
         self.assertEqual(self.post().status_code, 502)
         self.assertEqual(self.client.get("/places", params={"q": "서울역"}).status_code, 502)
 
-    def test_places_returns_five_and_does_not_send_position(self):
-        docs = [{"place_name": "서울역", "road_address_name": "서울", "y": "37.55", "x": "126.97"}] * 6
-        with mock.patch.object(places, "_search", return_value=docs) as search:
+    def test_places_returns_ten_with_categories_and_does_not_send_position(self):
+        doc = {"place_name": "서울역", "road_address_name": "서울", "y": "37.55", "x": "126.97"}
+        docs = [{**doc, "category_group_name": "지하철역"},
+                {**doc, "category_name": "음식점 > 카페 > 커피전문점"}, doc]
+        self.reply({"documents": docs * 4})
+        with mock.patch.object(places, "_cache", {}):
             r = self.client.get("/places", params={"q": " 서울역 "})
-            self.assertEqual(r.status_code, 200)
-            self.assertEqual(r.json(), {"places": [{"name": "서울역", "address": "서울", **START}] * 5})
-            search.assert_called_once_with("서울역")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"places": [
+            {"name": "서울역", "address": "서울", "category": category, **START}
+            for category in (["지하철역", "커피전문점", ""] * 4)[:10]
+        ]})
+        self.upstream.assert_called_once()
+        self.assertEqual(self.upstream.call_args.kwargs["params"], {"query": "서울역", "size": 10})
+
+    def test_places_cache_reuses_results_and_evicts_oldest_query(self):
+        self.reply({"documents": []})
+        with mock.patch.object(places, "_cache", {}), mock.patch.object(places, "CACHE_LIMIT", 2):
+            for query in ("첫째", "둘째", "첫째", "셋째"):
+                places.candidates(query)
+            self.assertEqual(self.upstream.call_count, 3)
+            self.assertEqual(list(places._cache), ["둘째", "셋째"])
+            places.candidates("첫째")
+            self.assertEqual(self.upstream.call_count, 4)
 
     def test_unknown_api_address_has_error_shape(self):
         response = self.client.get("/not-found")

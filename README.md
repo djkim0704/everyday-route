@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 지도 첫 화면 | GET `/` | — | 브라우저 위치 · 카카오 지도 JS SDK |
 | 장소 등록 · 관리 | GET `/go` | — | 브라우저 기기 저장 |
-| 장소 이름 검색 | GET `/go/places?q=` | GET `/places?q=` | 카카오 로컬 키워드 검색 (최대 5개) |
+| 장소 이름 검색 | GET `/go/places?q=` | GET `/places?q=` | 카카오 로컬 키워드 검색 (최대 10개) |
 | 대중교통 경로 조회 | POST `/go/route` | POST `/routes` | 카카오맵 대중교통 경로 (전체 · 버스만 · 지하철만 각각 빠른 3개, 중복 제외 최대 9개) |
 | 도보 경로 조회 | POST `/go/walk` | POST `/routes/walk` | 카카오맵 도보 경로 |
 | 지하철 첫 열차 도착 | POST `/go/arrivals` | POST `/arrivals` | 서울시 지하철 실시간 도착정보 (OA-12764) |
